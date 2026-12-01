@@ -83,7 +83,23 @@ static uint8_t macro_command(const uint8_t *p,size_t n){
 }
 static const L4S_Ops ops={enter,leave,validate,apply,mode,tone,ptt,stop,cw,
                          tx_state,cw_active,cw_failed,cw_progress,can_retune,profile,store_command,store_reply,
-                         apply_settings,macro_command,Host_MacrosReply};
+                         apply_settings,macro_command,Host_MacrosReply
+#ifdef ENABLE_L4S_OFFLINE
+                         ,NULL,NULL
+#endif
+};
+#ifdef ENABLE_L4S_OFFLINE
+EXPORT bool Host_StartOffline(void) {
+    if(L4S_TrackingActive(&state)||!enter())return false;
+    state.offline=true;state.mode_ready=true;
+    memcpy(state.satellite_name,"SO-50",6);
+    return L4S_ApplyTrackingPair(&state,(L4S_Pair){436795000,145850000,1,true})==L4S_APPLIED;
+}
+EXPORT bool Host_OfflineActive(void){return state.offline;}
+EXPORT uint8_t Host_OfflinePair(uint32_t rx,uint32_t tx_freq) {
+    return L4S_ApplyTrackingPair(&state,(L4S_Pair){rx,tx_freq,state.applied.revision+1,true});
+}
+#endif
 void Host_StoreEnsure(void);
 EXPORT void Host_Reset(void) { Host_StoreEnsure();tx=progress=0;active=denied=false;starts=leaves=writes=0;clock_ms=0;key_latch=false;memset(&menu,0,sizeof(menu));L4S_Init(&state,&ops);observed_store_generation=L4S_GetStore()->generation; }
 EXPORT void Host_Tick(uint32_t now) {

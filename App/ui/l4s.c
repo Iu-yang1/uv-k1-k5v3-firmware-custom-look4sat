@@ -51,9 +51,16 @@ void UI_DisplayL4s(void)
     if (menu->open) { display_menu(s,menu); return; }
     if (!L4S_TrackingActive(s)) {
         UI_PrintStringSmallNormal("LOOK4SAT",0,127,0);
-        #ifdef ENABLE_L4S_OFFLINE
-        UI_PrintStringSmallNormal(s->error?"SYNC / NO PASS":"MENU:OFFLINE",0,127,2);
-        UI_PrintStringSmallNormal("CONNECT USB",0,127,4);
+#ifdef ENABLE_L4S_OFFLINE
+        if(s->context_valid) {
+            UI_PrintStringSmallNormal(s->satellite_name,0,127,2);
+            snprintf_(text,sizeof(text),"AOS %u:%02u",(unsigned)(s->pass_seconds/60),(unsigned)(s->pass_seconds%60));
+            UI_PrintStringSmallNormal(text,0,127,3);
+            UI_PrintStringSmallNormal("UP/DN MENU:START",0,127,4);
+        } else {
+            UI_PrintStringSmallNormal(s->error?"SYNC / NO PASS":"MENU:OFFLINE",0,127,2);
+            UI_PrintStringSmallNormal("CONNECT USB",0,127,4);
+        }
 #else
         UI_PrintStringSmallNormal("CONNECT USB",0,127,3);
 #endif
@@ -81,6 +88,15 @@ void UI_DisplayL4s(void)
         snprintf_(text,sizeof(text),"A%03u E%+03d %s",s->azimuth_tenths/10,s->elevation_tenths/10,signal);
     else snprintf_(text,sizeof(text),"A--- E--- %s",signal);
     UI_PrintStringSmallNormal(text,0,127,1);
+#ifdef ENABLE_L4S_OFFLINE
+    if(s->offline&&s->pass_phase==1) {
+        UI_PrintStringSmallNormal("WAITING FOR AOS",0,127,3);
+        snprintf_(text,sizeof(text),"AOS %u:%02u",(unsigned)(s->pass_seconds/60),(unsigned)(s->pass_seconds%60));
+        UI_PrintStringSmallNormal(text,0,127,5);
+        UI_PrintStringSmallNormal("MENU / EXIT",0,127,6);
+        ST7565_BlitFullScreen();return;
+    }
+#endif
     snprintf_(text,sizeof(text),"RX %u.%05u",(unsigned)(s->applied.rx_hz/1000000u),
               (unsigned)(s->applied.rx_hz%1000000u/10u));
     UI_PrintString(text,0,0,2,8);
@@ -102,9 +118,6 @@ void UI_DisplayL4s(void)
     }
     if (s->error) snprintf_(text,sizeof(text),"%s E:%02u EXIT:STOP",mode,s->error);
     if(!s->mode_ready)snprintf_(text,sizeof(text),"WAIT PHONE SYNC");
-#ifdef ENABLE_L4S_OFFLINE
-    if(s->offline&&s->pass_phase==1)snprintf_(text,sizeof(text),"AOS %u:%02u",(unsigned)(s->pass_seconds/60),(unsigned)(s->pass_seconds%60));
-#endif
     UI_PrintStringSmallNormal(text,0,0,6);
     ST7565_BlitFullScreen();
 }

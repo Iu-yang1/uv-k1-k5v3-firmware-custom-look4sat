@@ -14,9 +14,18 @@ jobs:
         run: |
           chmod +x compile-firmware.sh
           ./compile-firmware.sh L4S -DENABLE_L4S_OFFLINE=ON
+      - name: Verify the integrated image and asset modules
+        run: python3 tools/l4s/check_offline_package.py build/L4S/look4sat.f4hwn630.elf
       - name: Upload candidate linker map
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: offline-linker-map
           path: build/L4S/*.map
+      - name: Upload verified offline build (development only)
+        uses: actions/upload-artifact@v4
+        with:
+          name: offline-development-firmware
+          path: |
+            build/L4S/*.elf
+            build/L4S/*.bin

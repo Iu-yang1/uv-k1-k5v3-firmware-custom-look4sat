@@ -57,7 +57,9 @@ static L4S_EphStore eph;
 static L4S_EphClock clock_utc;
 static L4S_EphPass offline_pass;
 static uint32_t offline_updated;
-static bool offline_requested,eph_initialized;
+static uint8_t offline_requested;
+static bool eph_initialized;
+static uint16_t offline_index=UINT16_MAX;
 static bool eph_read(uint32_t address, void *data, unsigned size)
 {
     if(PY25Q16_ProfileBusy()) return false;
@@ -446,36 +448,35 @@ static size_t ephemeris_reply(uint8_t *p)
     return 18;
 }
 
+static uint32_t offline_seconds(uint64_t delta)
+{
+    return (uint32_t)(delta > UINT32_MAX ? UINT32_MAX : delta) / 1000u;
+}
+
+static bool offline_select(uint64_t utc,int direction)
+{
+    if(!eph.active||L4S_EphStoreBusy(&eph)||!L4S_LoadCode(false)||
+       !L4S_EphSelectPass(L4S_EphStoreRead,&eph,&eph.bank,utc,&offline_index,direction,&offline_pass)) {
+        state.context_valid=false;state.error=L4S_NOT_READY;return false;
+    }
+    memcpy(state.satellite_name,offline_pass.name,sizeof(state.satellite_name));
+    state.context_valid=true;state.error=0;return true;
+}
+
 static bool offline_start(uint64_t utc)
 {
-    if(!eph.active||utc>eph.bank.valid_until_ms||L4S_EphStoreBusy(&eph)||PY25Q16_ProfileBusy())return false;
-    if(!L4S_LoadCode(false))return false;
-    L4S_EphPass candidate,best;
-    bool found=false;
-    for(uint16_t i=0;i<eph.bank.count;i++) {
-        if(!L4S_EphReadPass(L4S_EphStoreRead,&eph,&eph.bank,i,&candidate))return false;
-        if(utc>candidate.start_ms+candidate.duration_ms)continue;
-        if(!found||candidate.start_ms<best.start_ms){best=candidate;found=true;}
-    }
-    if(!found||!enter())return false;
+    if(!offline_select(utc,0)||!enter())return false;
     uint8_t profile_args[48]={0};
-    memcpy(profile_args,best.profile_key,16);
-    memcpy(profile_args+32,best.name,16);
+    memcpy(profile_args,offline_pass.profile_key,16);
+    memcpy(profile_args+32,offline_pass.name,16);
     if(select_profile(0,profile_args)!=L4S_APPLIED){leave();return false;}
-    offline_pass=best;
     state.offline=true;state.mode_ready=true;state.context_valid=false;
-    memcpy(state.satellite_name,best.name,sizeof(state.satellite_name));
     state.rssi_dbm=L4S_RSSI_UNKNOWN;state.rssi=0;state.applied.revision=0;
-    state.settings.rx_base_hz=best.rx_base_hz;state.settings.tx_base_hz=best.tx_base_hz;
+    state.settings.rx_base_hz=offline_pass.rx_base_hz;state.settings.tx_base_hz=offline_pass.tx_base_hz;
     state.error=0;state.pair_ready=false;
     return true;
 }
 
-static uint32_t offline_seconds(uint64_t delta)
-{
-    /* Display saturation beyond 49 days; ordinary cached passes span 24 h. */
-    return (uint32_t)(delta > UINT32_MAX ? UINT32_MAX : delta) / 1000u;
-}
 static void offline_tick(uint64_t utc,uint32_t now)
 {
     if(!state.offline)return;
@@ -533,7 +534,12 @@ void L4S_ControlTick(void)
         const uint8_t page = requested_page;
         requested_page = 0;
         if (!L4S_Active() && !tx_state() && !gCW_PlaybackActive && !gCW_Recording) {
-            if (page == 1) GUI_SelectNextDisplay(DISPLAY_L4S);
+            if (page == 1) {
+#ifdef ENABLE_L4S_OFFLINE
+                offline_index=UINT16_MAX;offline_requested=4;state.context_valid=false;
+#endif
+                GUI_SelectNextDisplay(DISPLAY_L4S);
+            }
             else if (page == 2) CPO_Enter();
         }
     }
@@ -558,8 +564,18 @@ void L4S_ControlTick(void)
     uint64_t utc;
     if(L4S_EphClockRead(&clock_utc,sample_time,&utc)) {
         if(offline_requested && gKeyReading0==KEY_INVALID && gKeyReading1==KEY_INVALID) {
-            offline_requested=false;
-            if(!L4S_Active()&&!offline_start(utc)){state.error=L4S_NOT_READY;gUpdateDisplay=true;}
+            unsigned request=offline_requested;offline_requested=0;
+            if(!L4S_Active()) {
+                if(request==1) {
+                    if(!offline_start(utc))state.error=L4S_NOT_READY;
+                } else offline_select(utc,request==2?1:request==3?-1:0);
+                gUpdateDisplay=true;
+            }
+        }
+        if(!L4S_Active() && gScreenToDisplay==DISPLAY_L4S && state.context_valid) {
+            uint32_t seconds=utc<offline_pass.start_ms?offline_seconds(offline_pass.start_ms-utc)+1u:0;
+            if(state.pass_seconds!=seconds){state.pass_seconds=seconds;gUpdateDisplay=true;}
+            if(utc>offline_pass.start_ms+offline_pass.duration_ms){state.context_valid=false;gUpdateDisplay=true;}
         }
         offline_tick(utc,sample_time);
     }
@@ -628,9 +644,10 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
         if(pressed&&!held&&key==KEY_EXIT)L4S_EphStoreCancel(&eph);
         return true;
     }
-    if(!L4S_Active() && gScreenToDisplay==DISPLAY_L4S && key==KEY_MENU) {
+    if(!L4S_Active() && gScreenToDisplay==DISPLAY_L4S &&
+       (key==KEY_MENU||key==KEY_UP||key==KEY_DOWN)) {
         if(!pressed) {
-            if(clock_utc.valid)offline_requested=true;
+            if(clock_utc.valid)offline_requested=key==KEY_MENU?1:key==KEY_DOWN?2:3;
             else {state.error=L4S_NOT_READY;gUpdateDisplay=true;}
         }
         return true;

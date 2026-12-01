@@ -218,6 +218,33 @@ bool L4S_EphReadPass(L4S_EphRead read, void *ctx, const L4S_EphBank *bank,
     return true;
 }
 
+/* Select by bank order, skipping expired records. Initial selection is the
+ * earliest surviving pass, and subsequent up/down actions wrap. */
+bool L4S_EphSelectPass(L4S_EphRead read, void *ctx, const L4S_EphBank *bank,
+                       uint64_t utc, uint16_t *index, int direction, L4S_EphPass *out)
+{
+    if(utc > bank->valid_until_ms || !bank->count) return false;
+    uint32_t offset=L4S_EPH_BANK_HEADER;
+    unsigned best=UINT16_MAX, distance=UINT16_MAX;
+    L4S_EphPass pass;
+    for(unsigned i=0;i<bank->count;i++) {
+        if(!read_pass(read,ctx,bank,offset,&pass,&offset))return false;
+        if(utc>pass.start_ms+pass.duration_ms)continue;
+        if(*index>=bank->count) {
+            if(best!=UINT16_MAX && pass.start_ms>=out->start_ms)continue;
+        } else {
+            unsigned d=direction<0 ? *index+bank->count-i : i+bank->count-*index;
+            if(d>=bank->count)d-=bank->count;
+            if(direction && !d)d=bank->count;
+            if(d>=distance)continue;
+            distance=d;
+        }
+        *out=pass;best=i;
+    }
+    if(best==UINT16_MAX)return false;
+    *index=(uint16_t)best;return true;
+}
+
 static bool read_point(L4S_EphRead read, void *ctx, const L4S_EphPass *pass,
                        unsigned index, L4S_EphPoint *out)
 {

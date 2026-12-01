@@ -63,6 +63,8 @@ bool L4S_EphReadBank(L4S_EphRead, void *, L4S_EphBank *);
 bool L4S_EphReadStaged(L4S_EphRead, void *, L4S_EphBank *);
 bool L4S_EphReadPass(L4S_EphRead, void *, const L4S_EphBank *,
                      uint16_t index, L4S_EphPass *);
+bool L4S_EphSelectPass(L4S_EphRead, void *, const L4S_EphBank *, uint64_t,
+                       uint16_t *index, int direction, L4S_EphPass *);
 bool L4S_EphAtTime(L4S_EphRead, void *, const L4S_EphPass *,
                    uint64_t utc_ms, L4S_EphPoint *);
 #endif

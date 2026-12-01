@@ -927,6 +927,12 @@ static uint32_t mb_port_timestamp(uint32_t Port)
 }
 #endif
 
+#ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
+_Static_assert(MB_ERR_AUTH==8 && MB_ERR_SIZE==4,"management wire status changed");
+#endif
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+_Static_assert(APP_ERR_AUTH==8 && APP_ERR_SIZE==5,"app wire status changed");
+#endif
 #if defined(ENABLE_FEAT_F4HWN_MULTIBOOT) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
 static __attribute__((noinline)) uint32_t uart_le32(const uint8_t *p)
 {
@@ -1012,6 +1018,97 @@ static void UART_HandleCommand(uint32_t Port)
             break;
 #endif
 
+#if defined(ENABLE_FEAT_F4HWN_MULTIBOOT) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+#ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
+        case 0x0722:
+        case 0x0728:
+#ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
+        case 0x0752:
+#endif
+#endif
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+        case 0x0732:
+#endif
+        {
+            if(pUART_Command->Header.Size<6u)break;
+            gSerialConfigCountDown_500ms=12;
+            const uint16_t id=pUART_Command->Header.ID;
+            uint8_t slot=pUART_Command->Data[0];
+#ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
+            if(id==0x0752 && slot==0xffu)slot=MB_GetRunningSlot();
+#endif
+            /* Both protocol families define AUTH as 8. SIZE is family-specific. */
+            uint8_t status=8u;
+            if(uart_le32(&pUART_Command->Data[2])==mb_port_timestamp(Port)){
+                switch(id){
+#ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
+                case 0x0722:
+                    status=MB_SlotErase(slot);
+#ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
+                    if(slot!=MB_SLOT_BACKUP && slot==MB_GetRunningSlot())FW_ASSETS_Invalidate();
+#endif
+                    break;
+                case 0x0728: status=MB_BankErase(slot);break;
+#ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
+                case 0x0752:
+                    if(slot==MB_GetRunningSlot())FW_ASSETS_Invalidate();
+                    status=MB_AssetErase(slot);break;
+#endif
+#endif
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+                case 0x0732:
+                    status=pUART_Command->Data[1]>1u ? APP_ERR_SIZE :
+                        APP_SlotErase(slot,pUART_Command->Data[1]==0u);
+                    break;
+#endif
+                }
+            }
+            uart_slot_status(Port,id+1u,slot,status);
+            break;
+        }
+#ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
+        case 0x0724:
+#ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
+        case 0x0754:
+#endif
+#endif
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+        case 0x0734:
+#endif
+        {
+            if(pUART_Command->Header.Size<12u)break;
+            gSerialConfigCountDown_500ms=12;
+            const uint16_t id=pUART_Command->Header.ID;
+            uint8_t slot=pUART_Command->Data[0];
+#ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
+            if(id==0x0754 && slot==0xffu)slot=MB_GetRunningSlot();
+#endif
+            const uint16_t len=uart_le16(&pUART_Command->Data[6]);
+            uint8_t status=8u;
+            if(uart_le32(&pUART_Command->Data[8])==mb_port_timestamp(Port)){
+                if(len>pUART_Command->Header.Size-12u){
+                    status=id==0x0734 ? 5u : 4u;
+                }else{
+                    const uint32_t offset=uart_le32(&pUART_Command->Data[2]);
+                    const uint8_t *data=&pUART_Command->Data[12];
+                    switch(id){
+#ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
+                    case 0x0724:status=MB_SlotWrite(slot,offset,data,len);break;
+#ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
+                    case 0x0754:status=MB_AssetWrite(slot,offset,data,len);break;
+#endif
+#endif
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+                    case 0x0734:status=APP_SlotWrite(slot,offset,data,len);break;
+#endif
+                    }
+                }
+            }
+            uart_slot_status(Port,id+1u,slot,status);
+            break;
+        }
+#endif
+
         case 0x05DD: // reset
             #if defined(ENABLE_OVERLAY)
                 overlay_FLASH_RebootToBootloader();
@@ -1044,42 +1141,7 @@ static void UART_HandleCommand(uint32_t Port)
             break;
         }
 
-        case 0x0722: // slot erase: wipe the whole 128 KiB slot region
-        {
-            if (pUART_Command->Header.Size < 6u) break;   // needs Data[0] slot + Data[2..5] timestamp
-            gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)
-            uint8_t  slot = pUART_Command->Data[0];
-            uint32_t ts   = uart_le32(&pUART_Command->Data[2]);
-            uint8_t status = (ts != mb_port_timestamp(Port))
-                           ? MB_ERR_AUTH : MB_SlotErase(slot);
-#ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
-            if(ts == mb_port_timestamp(Port) && slot != MB_SLOT_BACKUP &&
-               slot == MB_GetRunningSlot())
-                FW_ASSETS_Invalidate();
-#endif
-            uart_slot_status(Port,0x0723,slot,status);
-            break;
-        }
 
-        case 0x0724: // slot write: program bytes at slot+offset (slot pre-erased)
-        {
-            if (pUART_Command->Header.Size < 12u)
-                break;
-            gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)
-            uint8_t  slot   = pUART_Command->Data[0];
-            uint32_t offset = uart_le32(&pUART_Command->Data[2]);
-            uint16_t len    = uart_le16(&pUART_Command->Data[6]);
-            uint32_t ts     = uart_le32(&pUART_Command->Data[8]);
-            uint8_t status;
-            if (ts != mb_port_timestamp(Port))
-                status = MB_ERR_AUTH;
-            else if (len > pUART_Command->Header.Size - 12u)
-                status = MB_ERR_SIZE;
-            else
-                status = MB_SlotWrite(slot, offset, &pUART_Command->Data[12], len);
-            uart_slot_status(Port,0x0725,slot,status);
-            break;
-        }
 
         case 0x0726: // slot validate: full image CRC-32, no reflash
         {
@@ -1103,17 +1165,6 @@ static void UART_HandleCommand(uint32_t Port)
             break;
         }
 
-        case 0x0728: // config reset: wipe the 64 KiB of a config bank (1..4)
-        {
-            if (pUART_Command->Header.Size < 6u) break;   // needs Data[0] bank + Data[2..5] timestamp
-            gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)
-            uint8_t  bank = pUART_Command->Data[0];
-            uint32_t ts   = uart_le32(&pUART_Command->Data[2]);
-            uint8_t status = (ts != mb_port_timestamp(Port))
-                           ? MB_ERR_AUTH : MB_BankErase(bank);
-            uart_slot_status(Port,0x0729,bank,status);
-            break;
-        }
 
 #ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
         // ---- firmware assets (fonts, menu texts) of a firmware slot -------
@@ -1156,47 +1207,7 @@ static void UART_HandleCommand(uint32_t Port)
             break;
         }
 
-        case 0x0752: // asset erase: wipe the 16 KiB asset zone of a slot
-        {
-            if (pUART_Command->Header.Size < 6u) break;   // needs Data[0] slot + Data[2..5] timestamp
-            gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)
-            uint8_t  slot = pUART_Command->Data[0];
-            uint32_t ts   = uart_le32(&pUART_Command->Data[2]);
-            if (slot == 0xFFu)
-                slot = MB_GetRunningSlot();
-            uint8_t status = MB_ERR_AUTH;
-            if (ts == mb_port_timestamp(Port))
-            {
-                // The running firmware stops drawing from a zone being rewritten.
-                if (slot == MB_GetRunningSlot())
-                    FW_ASSETS_Invalidate();
-                status = MB_AssetErase(slot);
-            }
-            uart_slot_status(Port,0x0753,slot,status);
-            break;
-        }
 
-        case 0x0754: // asset write: program bytes at zone+offset (zone pre-erased)
-        {
-            if (pUART_Command->Header.Size < 12u)
-                break;
-            gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)
-            uint8_t  slot   = pUART_Command->Data[0];
-            uint32_t offset = uart_le32(&pUART_Command->Data[2]);
-            uint16_t len    = uart_le16(&pUART_Command->Data[6]);
-            uint32_t ts     = uart_le32(&pUART_Command->Data[8]);
-            if (slot == 0xFFu)
-                slot = MB_GetRunningSlot();
-            uint8_t status;
-            if (ts != mb_port_timestamp(Port))
-                status = MB_ERR_AUTH;
-            else if (len > pUART_Command->Header.Size - 12u)
-                status = MB_ERR_SIZE;
-            else
-                status = MB_AssetWrite(slot, offset, &pUART_Command->Data[12], len);
-            uart_slot_status(Port,0x0755,slot,status);
-            break;
-        }
 
         case 0x0756: // asset validate: check the zone; the running slot reloads it
         {
@@ -1397,43 +1408,7 @@ static void UART_HandleCommand(uint32_t Port)
             break;
         }
 
-        case 0x0732: // app slot erase: Data[1] 0 preserves settings, 1 replaces the exact slot
-        {
-            if (pUART_Command->Header.Size < 6u) break;   // needs Data[0] slot + Data[2..5] timestamp
-            gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)
-            uint8_t  slot = pUART_Command->Data[0];
-            uint32_t ts   = uart_le32(&pUART_Command->Data[2]);
-            uint8_t  flags = pUART_Command->Data[1];
-            uint8_t status;
-            if (ts != mb_port_timestamp(Port))
-                status = APP_ERR_AUTH;
-            else if (flags > 1u)
-                status = APP_ERR_SIZE;
-            else
-                status = APP_SlotErase(slot, flags == 0u);
-            uart_slot_status(Port,0x0733,slot,status);
-            break;
-        }
 
-        case 0x0734: // app slot write: program bytes at slot+offset (pre-erased)
-        {
-            if (pUART_Command->Header.Size < 12u)
-                break;
-            gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)
-            uint8_t  slot   = pUART_Command->Data[0];
-            uint32_t offset = uart_le32(&pUART_Command->Data[2]);
-            uint16_t len    = uart_le16(&pUART_Command->Data[6]);
-            uint32_t ts     = uart_le32(&pUART_Command->Data[8]);
-            uint8_t status;
-            if (ts != mb_port_timestamp(Port))
-                status = APP_ERR_AUTH;
-            else if (len > pUART_Command->Header.Size - 12u)
-                status = APP_ERR_SIZE;
-            else
-                status = APP_SlotWrite(slot, offset, &pUART_Command->Data[12], len);
-            uart_slot_status(Port,0x0735,slot,status);
-            break;
-        }
 
         case 0x0736: // app slot validate: header only (code CRC is checked at launch)
         {

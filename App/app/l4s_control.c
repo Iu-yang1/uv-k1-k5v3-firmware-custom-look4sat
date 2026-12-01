@@ -464,12 +464,18 @@ static bool offline_start(uint64_t utc)
     if(select_profile(0,profile_args)!=L4S_APPLIED){leave();return false;}
     offline_pass=best;
     state.offline=true;state.mode_ready=true;state.context_valid=false;
+    memcpy(state.satellite_name,best.name,sizeof(state.satellite_name));
     state.rssi_dbm=L4S_RSSI_UNKNOWN;state.rssi=0;state.applied.revision=0;
     state.settings.rx_base_hz=best.rx_base_hz;state.settings.tx_base_hz=best.tx_base_hz;
     state.error=0;state.pair_ready=false;
     return true;
 }
 
+static uint32_t offline_seconds(uint64_t delta)
+{
+    /* Display saturation beyond 49 days; ordinary cached passes span 24 h. */
+    return (uint32_t)(delta > UINT32_MAX ? UINT32_MAX : delta) / 1000u;
+}
 static void offline_tick(uint64_t utc,uint32_t now)
 {
     if(!state.offline)return;
@@ -478,7 +484,7 @@ static void offline_tick(uint64_t utc,uint32_t now)
     }
     if(utc<offline_pass.start_ms) {
         state.pass_phase=1;
-        state.pass_seconds=(uint32_t)((offline_pass.start_ms-utc+999)/1000);
+        state.pass_seconds=offline_seconds(offline_pass.start_ms-utc)+1u;
         state.pair_ready=false;return;
     }
     if(state.tx_window_open||state.owner||state.store_busy||menu.open||!can_retune())return;
@@ -507,7 +513,7 @@ static void offline_tick(uint64_t utc,uint32_t now)
     if(result!=L4S_APPLIED){state.pair_ready=false;state.error=result;}
     state.azimuth_tenths=point.azimuth_tenths;state.elevation_tenths=point.elevation_tenths;
     state.context_valid=true;state.pass_phase=2;
-    state.pass_seconds=(uint32_t)((offline_pass.start_ms+offline_pass.duration_ms-utc)/1000);
+    state.pass_seconds=offline_seconds(offline_pass.start_ms+offline_pass.duration_ms-utc);
     state.pass_updated=now;
 }
 #endif

@@ -64,16 +64,33 @@ function section(text, from, to) {
 }
 function cases(text) {
     const result = new Map();
-    const labels = [...text.matchAll(/case\s+(MENU_\w+)\s*:/g)];
+    const start = text.indexOf('{', text.indexOf('switch'));
+    assert(start >= 0, 'Missing switch');
+    let depth = 1;
+    const labels = [];
+    // Skip string/character literals and nested switch labels.
+    const tokens = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[{}]|case\s+MENU_\w+\s*:|default\s*:/g;
+    tokens.lastIndex = start + 1;
+    let token, end = text.length;
+    while ((token = tokens.exec(text))) {
+        if (token[0] === '{') depth++;
+        else if (token[0] === '}') {
+            if (--depth === 0) { end = token.index; break; }
+        } else if (depth === 1 && /^(?:case|default)\b/.test(token[0])) {
+            labels.push({ index: token.index, length: token[0].length,
+                id: /^case\s+(MENU_\w+)/.exec(token[0])?.[1] });
+        }
+    }
+    assert.equal(depth, 0, 'Unclosed switch');
     for (let i = 0; i < labels.length; i++) {
-        let j = i;
-        let body;
+        if (!labels[i].id) continue;
+        let j = i, body;
         do {
-            body = text.slice(labels[j].index + labels[j][0].length,
-                j + 1 < labels.length ? labels[j + 1].index : text.length);
+            body = text.slice(labels[j].index + labels[j].length,
+                j + 1 < labels.length ? labels[j + 1].index : end);
             j++;
         } while (!body.trim() && j < labels.length);
-        result.set(labels[i][1], body.trim());
+        result.set(labels[i].id, body.trim());
     }
     return result;
 }

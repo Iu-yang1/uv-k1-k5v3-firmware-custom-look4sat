@@ -1,0 +1,30 @@
+name: L4S UV Studio adaptation
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  studio:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: armel/armel.github.io
+          ref: 5ef48d550c0b805cad6db007471ee61de091f866
+          path: upstream-site
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Adapt upstream and test real source
+        run: |
+          python3 tools/uvstudio/patch_uvstudio.py upstream-site/uvstudio
+          node --check upstream-site/uvstudio/js/flash.js
+          node tools/uvstudio/test_capacity.mjs upstream-site/uvstudio/js/flash.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uvstudio-l4s
+          path: upstream-site/uvstudio/

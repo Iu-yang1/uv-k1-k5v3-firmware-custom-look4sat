@@ -10,7 +10,7 @@ Implemented in this change:
 
 Remaining:
 - P0: cold strings and menu dispatch optimization based on symbol report; measure each delta with ARM build.
-- P1: 100 slots needs coordinated FlashMap, launcher numbering, host UV Studio and protocol discovery. Do not reclaim the 36-slot reserve before host compatibility is verified.
+- P1: 100 physical slots now defined in the firmware, original 64 slot addresses unchanged. Launcher and rebuilt FlashMap account for slot 100. Existing 0x0730 queries discover the capacity using APP_ERR_SLOT; external upstream UV Studio may still cap its UI at 64. A local discovery tool is provided; verify hardware and third-party host compatibility before release.
 - P2: extract non-real-time L4S UI/management from resident code, retain all active CAT/PTT/timing logic. Establish explicit UI state/service API and test legacy/native behavior.
 - P2/P3: design extended overlay format with contiguous extents, a preserved V1 header/slot map and explicit loader capability negotiation. 8 KiB must not alias live globals, SPI cache or the stack; measure stack high-water under USB IRQ, CW and overlay entry. Multi-segment code needs validated relocation/link addresses and immutable call gates, not arbitrary jumps into SPI NOR. Do not claim 8 KiB runtime support before those tests.
 

@@ -48,9 +48,9 @@ static void app_status_bar(void)
 
 /* Fixed selection capsule around the primary information (the app name).
  * Slot number stays in the normal font; size is plain 3x5 metadata. */
-#define APP_NAME_BOX_START 19u
+#define APP_NAME_BOX_START 21u
 #define APP_NAME_BOX_END   102u
-#define APP_NAME_TEXT_X    21u
+#define APP_NAME_TEXT_X    23u
 
 static void app_invert_name(uint8_t line)
 {
@@ -355,13 +355,17 @@ void APP_MenuOpen(uint8_t run_slot)
                 const uint8_t slot = installed_slots[index];
                 const uint8_t visible_number = (uint8_t)(slot + 1u);
                 const uint8_t fbLine = (uint8_t)(index - top + 1u);
-                char number[3];
+                char number[4];
                 char name[14];
                 char size[6];
 
-                number[0] = (char)('0' + visible_number / 10u);
-                number[1] = (char)('0' + visible_number % 10u);
-                number[2] = '\0';
+                if (visible_number == 100u) {
+                    memcpy(number, "100", sizeof(number));
+                } else {
+                    number[0] = (char)('0' + visible_number / 10u);
+                    number[1] = (char)('0' + visible_number % 10u);
+                    number[2] = '\0';
+                }
 
                 UI_PrintStringSmallNormal(number, 2u, 0, fbLine);
                 app_header_t hdr;
@@ -410,9 +414,17 @@ run_app:
                     (uint32_t)(now - digit_tick) < APP_MENU_DIGIT_TIMEOUT)
                 {
                     const uint8_t number = (uint8_t)(digit * 10u + key);
-                    if (number > 0u)
+                    if (number > 0u && number <= APP_MENU_SLOT_COUNT)
                         index = app_find_slot(installed_slots, installed_count,
                                               (uint8_t)(number - 1u));
+                    /* 10 may itself be installed and also prefixes slot 100. */
+                    if (number == 10u) {
+                        digit = number;
+                        digit_tick = now;
+                        if (index < installed_count)
+                            sel = index;
+                        break;
+                    }
                 }
                 if (index < installed_count)
                     digit = KEY_INVALID;  /* A successful pair is complete. */

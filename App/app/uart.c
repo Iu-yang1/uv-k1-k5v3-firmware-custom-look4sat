@@ -927,6 +927,28 @@ static uint32_t mb_port_timestamp(uint32_t Port)
 }
 #endif
 
+#if defined(ENABLE_FEAT_F4HWN_MULTIBOOT) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+static __attribute__((noinline)) uint32_t uart_le32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1]<<8) |
+           ((uint32_t)p[2]<<16) | ((uint32_t)p[3]<<24);
+}
+static __attribute__((noinline)) uint16_t uart_le16(const uint8_t *p)
+{
+    return (uint16_t)p[0] | ((uint16_t)p[1]<<8);
+}
+static __attribute__((noinline)) void uart_slot_status(uint32_t port,uint16_t id,uint8_t slot,uint8_t status)
+{
+    struct __attribute__((packed)) {
+        Header_t Header;
+        uint8_t Slot, Status;
+    } reply;
+    reply.Header.ID=id;reply.Header.Size=2;
+    reply.Slot=slot;reply.Status=status;
+    SendReply(port,&reply,sizeof(reply));
+}
+#endif
+
 static void UART_HandleCommand(uint32_t Port)
 {
     UART_Command_t *const pUART_Command = &command;
@@ -1027,22 +1049,10 @@ static void UART_HandleCommand(uint32_t Port)
             if (pUART_Command->Header.Size < 6u) break;   // needs Data[0] slot + Data[2..5] timestamp
             gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)
             uint8_t  slot = pUART_Command->Data[0];
-            uint32_t ts   = (uint32_t)pUART_Command->Data[2]
-                          | ((uint32_t)pUART_Command->Data[3] << 8)
-                          | ((uint32_t)pUART_Command->Data[4] << 16)
-                          | ((uint32_t)pUART_Command->Data[5] << 24);
+            uint32_t ts   = uart_le32(&pUART_Command->Data[2]);
             uint8_t status = (ts != mb_port_timestamp(Port))
                            ? MB_ERR_AUTH : MB_SlotErase(slot);
-            struct __attribute__((packed)) {
-                Header_t Header;
-                uint8_t  Slot;
-                uint8_t  Status;
-            } Reply;
-            Reply.Header.ID   = 0x0723;
-            Reply.Header.Size = 2;
-            Reply.Slot        = slot;
-            Reply.Status      = status;
-            SendReply(Port, &Reply, sizeof(Reply));
+            uart_slot_status(Port,0x0723,slot,status);
             break;
         }
 
@@ -1052,16 +1062,9 @@ static void UART_HandleCommand(uint32_t Port)
                 break;
             gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)
             uint8_t  slot   = pUART_Command->Data[0];
-            uint32_t offset = (uint32_t)pUART_Command->Data[2]
-                            | ((uint32_t)pUART_Command->Data[3] << 8)
-                            | ((uint32_t)pUART_Command->Data[4] << 16)
-                            | ((uint32_t)pUART_Command->Data[5] << 24);
-            uint16_t len    = (uint16_t)(pUART_Command->Data[6]
-                            | ((uint16_t)pUART_Command->Data[7] << 8));
-            uint32_t ts     = (uint32_t)pUART_Command->Data[8]
-                            | ((uint32_t)pUART_Command->Data[9] << 8)
-                            | ((uint32_t)pUART_Command->Data[10] << 16)
-                            | ((uint32_t)pUART_Command->Data[11] << 24);
+            uint32_t offset = uart_le32(&pUART_Command->Data[2]);
+            uint16_t len    = uart_le16(&pUART_Command->Data[6]);
+            uint32_t ts     = uart_le32(&pUART_Command->Data[8]);
             uint8_t status;
             if (ts != mb_port_timestamp(Port))
                 status = MB_ERR_AUTH;
@@ -1069,16 +1072,7 @@ static void UART_HandleCommand(uint32_t Port)
                 status = MB_ERR_SIZE;
             else
                 status = MB_SlotWrite(slot, offset, &pUART_Command->Data[12], len);
-            struct __attribute__((packed)) {
-                Header_t Header;
-                uint8_t  Slot;
-                uint8_t  Status;
-            } Reply;
-            Reply.Header.ID   = 0x0725;
-            Reply.Header.Size = 2;
-            Reply.Slot        = slot;
-            Reply.Status      = status;
-            SendReply(Port, &Reply, sizeof(Reply));
+            uart_slot_status(Port,0x0725,slot,status);
             break;
         }
 
@@ -1109,22 +1103,10 @@ static void UART_HandleCommand(uint32_t Port)
             if (pUART_Command->Header.Size < 6u) break;   // needs Data[0] bank + Data[2..5] timestamp
             gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)
             uint8_t  bank = pUART_Command->Data[0];
-            uint32_t ts   = (uint32_t)pUART_Command->Data[2]
-                          | ((uint32_t)pUART_Command->Data[3] << 8)
-                          | ((uint32_t)pUART_Command->Data[4] << 16)
-                          | ((uint32_t)pUART_Command->Data[5] << 24);
+            uint32_t ts   = uart_le32(&pUART_Command->Data[2]);
             uint8_t status = (ts != mb_port_timestamp(Port))
                            ? MB_ERR_AUTH : MB_BankErase(bank);
-            struct __attribute__((packed)) {
-                Header_t Header;
-                uint8_t  Bank;   // echoes the erased bank (same wire layout as slot replies)
-                uint8_t  Status;
-            } Reply;
-            Reply.Header.ID   = 0x0729;
-            Reply.Header.Size = 2;
-            Reply.Bank        = bank;
-            Reply.Status      = status;
-            SendReply(Port, &Reply, sizeof(Reply));
+            uart_slot_status(Port,0x0729,bank,status);
             break;
         }
 
@@ -1174,10 +1156,7 @@ static void UART_HandleCommand(uint32_t Port)
             if (pUART_Command->Header.Size < 6u) break;   // needs Data[0] slot + Data[2..5] timestamp
             gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)
             uint8_t  slot = pUART_Command->Data[0];
-            uint32_t ts   = (uint32_t)pUART_Command->Data[2]
-                          | ((uint32_t)pUART_Command->Data[3] << 8)
-                          | ((uint32_t)pUART_Command->Data[4] << 16)
-                          | ((uint32_t)pUART_Command->Data[5] << 24);
+            uint32_t ts   = uart_le32(&pUART_Command->Data[2]);
             if (slot == 0xFFu)
                 slot = MB_GetRunningSlot();
             uint8_t status = MB_ERR_AUTH;
@@ -1188,16 +1167,7 @@ static void UART_HandleCommand(uint32_t Port)
                     FW_ASSETS_Invalidate();
                 status = MB_AssetErase(slot);
             }
-            struct __attribute__((packed)) {
-                Header_t Header;
-                uint8_t  Slot;
-                uint8_t  Status;
-            } Reply;
-            Reply.Header.ID   = 0x0753;
-            Reply.Header.Size = 2;
-            Reply.Slot        = slot;
-            Reply.Status      = status;
-            SendReply(Port, &Reply, sizeof(Reply));
+            uart_slot_status(Port,0x0753,slot,status);
             break;
         }
 
@@ -1207,16 +1177,9 @@ static void UART_HandleCommand(uint32_t Port)
                 break;
             gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)
             uint8_t  slot   = pUART_Command->Data[0];
-            uint32_t offset = (uint32_t)pUART_Command->Data[2]
-                            | ((uint32_t)pUART_Command->Data[3] << 8)
-                            | ((uint32_t)pUART_Command->Data[4] << 16)
-                            | ((uint32_t)pUART_Command->Data[5] << 24);
-            uint16_t len    = (uint16_t)(pUART_Command->Data[6]
-                            | ((uint16_t)pUART_Command->Data[7] << 8));
-            uint32_t ts     = (uint32_t)pUART_Command->Data[8]
-                            | ((uint32_t)pUART_Command->Data[9] << 8)
-                            | ((uint32_t)pUART_Command->Data[10] << 16)
-                            | ((uint32_t)pUART_Command->Data[11] << 24);
+            uint32_t offset = uart_le32(&pUART_Command->Data[2]);
+            uint16_t len    = uart_le16(&pUART_Command->Data[6]);
+            uint32_t ts     = uart_le32(&pUART_Command->Data[8]);
             if (slot == 0xFFu)
                 slot = MB_GetRunningSlot();
             uint8_t status;
@@ -1226,16 +1189,7 @@ static void UART_HandleCommand(uint32_t Port)
                 status = MB_ERR_SIZE;
             else
                 status = MB_AssetWrite(slot, offset, &pUART_Command->Data[12], len);
-            struct __attribute__((packed)) {
-                Header_t Header;
-                uint8_t  Slot;
-                uint8_t  Status;
-            } Reply;
-            Reply.Header.ID   = 0x0755;
-            Reply.Header.Size = 2;
-            Reply.Slot        = slot;
-            Reply.Status      = status;
-            SendReply(Port, &Reply, sizeof(Reply));
+            uart_slot_status(Port,0x0755,slot,status);
             break;
         }
 
@@ -1260,16 +1214,7 @@ static void UART_HandleCommand(uint32_t Port)
             }
             else
                 status = MB_AssetValidate(slot, NULL, 0, NULL);
-            struct __attribute__((packed)) {
-                Header_t Header;
-                uint8_t  Slot;
-                uint8_t  Status;
-            } Reply;
-            Reply.Header.ID   = 0x0757;
-            Reply.Header.Size = 2;
-            Reply.Slot        = slot;
-            Reply.Status      = status;
-            SendReply(Port, &Reply, sizeof(Reply));
+            uart_slot_status(Port,0x0757,slot,status);
             break;
         }
 #endif
@@ -1284,16 +1229,9 @@ static void UART_HandleCommand(uint32_t Port)
         {
             if (pUART_Command->Header.Size != 10u) break; // addr(4) + len(2) + timestamp(4)
             gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)
-            uint32_t addr = (uint32_t)pUART_Command->Data[0]
-                          | ((uint32_t)pUART_Command->Data[1] << 8)
-                          | ((uint32_t)pUART_Command->Data[2] << 16)
-                          | ((uint32_t)pUART_Command->Data[3] << 24);
-            uint16_t len  = (uint16_t)(pUART_Command->Data[4]
-                          | ((uint16_t)pUART_Command->Data[5] << 8));
-            uint32_t ts   = (uint32_t)pUART_Command->Data[6]
-                          | ((uint32_t)pUART_Command->Data[7] << 8)
-                          | ((uint32_t)pUART_Command->Data[8] << 16)
-                          | ((uint32_t)pUART_Command->Data[9] << 24);
+            uint32_t addr = uart_le32(&pUART_Command->Data[0]);
+            uint16_t len  = uart_le16(&pUART_Command->Data[4]);
+            uint32_t ts   = uart_le32(&pUART_Command->Data[6]);
             struct __attribute__((packed)) {
                 Header_t Header;
                 uint32_t Address;   // echoes the requested physical address
@@ -1327,14 +1265,8 @@ static void UART_HandleCommand(uint32_t Port)
         {
             if (pUART_Command->Header.Size != 8u) break; // addr(4) + timestamp(4)
             gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)
-            uint32_t addr = (uint32_t)pUART_Command->Data[0]
-                          | ((uint32_t)pUART_Command->Data[1] << 8)
-                          | ((uint32_t)pUART_Command->Data[2] << 16)
-                          | ((uint32_t)pUART_Command->Data[3] << 24);
-            uint32_t ts   = (uint32_t)pUART_Command->Data[4]
-                          | ((uint32_t)pUART_Command->Data[5] << 8)
-                          | ((uint32_t)pUART_Command->Data[6] << 16)
-                          | ((uint32_t)pUART_Command->Data[7] << 24);
+            uint32_t addr = uart_le32(&pUART_Command->Data[0]);
+            uint32_t ts   = uart_le32(&pUART_Command->Data[4]);
             uint8_t status;
             if (ts != mb_port_timestamp(Port))
                 status = MB_ERR_AUTH;
@@ -1365,16 +1297,9 @@ static void UART_HandleCommand(uint32_t Port)
         {
             if (pUART_Command->Header.Size < 10u) break;  // fixed fields + data
             gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)
-            uint32_t addr = (uint32_t)pUART_Command->Data[0]
-                          | ((uint32_t)pUART_Command->Data[1] << 8)
-                          | ((uint32_t)pUART_Command->Data[2] << 16)
-                          | ((uint32_t)pUART_Command->Data[3] << 24);
-            uint16_t len  = (uint16_t)(pUART_Command->Data[4]
-                          | ((uint16_t)pUART_Command->Data[5] << 8));
-            uint32_t ts   = (uint32_t)pUART_Command->Data[6]
-                          | ((uint32_t)pUART_Command->Data[7] << 8)
-                          | ((uint32_t)pUART_Command->Data[8] << 16)
-                          | ((uint32_t)pUART_Command->Data[9] << 24);
+            uint32_t addr = uart_le32(&pUART_Command->Data[0]);
+            uint16_t len  = uart_le16(&pUART_Command->Data[4]);
+            uint32_t ts   = uart_le32(&pUART_Command->Data[6]);
             uint8_t status;
             if (ts != mb_port_timestamp(Port))
                 status = MB_ERR_AUTH;
@@ -1410,18 +1335,9 @@ static void UART_HandleCommand(uint32_t Port)
         {
             if (pUART_Command->Header.Size != 12u) break; // addr(4) + len(4) + timestamp(4)
             gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)
-            uint32_t addr = (uint32_t)pUART_Command->Data[0]
-                          | ((uint32_t)pUART_Command->Data[1] << 8)
-                          | ((uint32_t)pUART_Command->Data[2] << 16)
-                          | ((uint32_t)pUART_Command->Data[3] << 24);
-            uint32_t len  = (uint32_t)pUART_Command->Data[4]
-                          | ((uint32_t)pUART_Command->Data[5] << 8)
-                          | ((uint32_t)pUART_Command->Data[6] << 16)
-                          | ((uint32_t)pUART_Command->Data[7] << 24);
-            uint32_t ts   = (uint32_t)pUART_Command->Data[8]
-                          | ((uint32_t)pUART_Command->Data[9] << 8)
-                          | ((uint32_t)pUART_Command->Data[10] << 16)
-                          | ((uint32_t)pUART_Command->Data[11] << 24);
+            uint32_t addr = uart_le32(&pUART_Command->Data[0]);
+            uint32_t len  = uart_le32(&pUART_Command->Data[4]);
+            uint32_t ts   = uart_le32(&pUART_Command->Data[8]);
             uint32_t crc = 0;
             uint8_t status;
             if (ts != mb_port_timestamp(Port))
@@ -1481,10 +1397,7 @@ static void UART_HandleCommand(uint32_t Port)
             if (pUART_Command->Header.Size < 6u) break;   // needs Data[0] slot + Data[2..5] timestamp
             gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)
             uint8_t  slot = pUART_Command->Data[0];
-            uint32_t ts   = (uint32_t)pUART_Command->Data[2]
-                          | ((uint32_t)pUART_Command->Data[3] << 8)
-                          | ((uint32_t)pUART_Command->Data[4] << 16)
-                          | ((uint32_t)pUART_Command->Data[5] << 24);
+            uint32_t ts   = uart_le32(&pUART_Command->Data[2]);
             uint8_t  flags = pUART_Command->Data[1];
             uint8_t status;
             if (ts != mb_port_timestamp(Port))
@@ -1493,16 +1406,7 @@ static void UART_HandleCommand(uint32_t Port)
                 status = APP_ERR_SIZE;
             else
                 status = APP_SlotErase(slot, flags == 0u);
-            struct __attribute__((packed)) {
-                Header_t Header;
-                uint8_t  Slot;
-                uint8_t  Status;
-            } Reply;
-            Reply.Header.ID   = 0x0733;
-            Reply.Header.Size = 2;
-            Reply.Slot        = slot;
-            Reply.Status      = status;
-            SendReply(Port, &Reply, sizeof(Reply));
+            uart_slot_status(Port,0x0733,slot,status);
             break;
         }
 
@@ -1512,16 +1416,9 @@ static void UART_HandleCommand(uint32_t Port)
                 break;
             gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)
             uint8_t  slot   = pUART_Command->Data[0];
-            uint32_t offset = (uint32_t)pUART_Command->Data[2]
-                            | ((uint32_t)pUART_Command->Data[3] << 8)
-                            | ((uint32_t)pUART_Command->Data[4] << 16)
-                            | ((uint32_t)pUART_Command->Data[5] << 24);
-            uint16_t len    = (uint16_t)(pUART_Command->Data[6]
-                            | ((uint16_t)pUART_Command->Data[7] << 8));
-            uint32_t ts     = (uint32_t)pUART_Command->Data[8]
-                            | ((uint32_t)pUART_Command->Data[9] << 8)
-                            | ((uint32_t)pUART_Command->Data[10] << 16)
-                            | ((uint32_t)pUART_Command->Data[11] << 24);
+            uint32_t offset = uart_le32(&pUART_Command->Data[2]);
+            uint16_t len    = uart_le16(&pUART_Command->Data[6]);
+            uint32_t ts     = uart_le32(&pUART_Command->Data[8]);
             uint8_t status;
             if (ts != mb_port_timestamp(Port))
                 status = APP_ERR_AUTH;
@@ -1529,16 +1426,7 @@ static void UART_HandleCommand(uint32_t Port)
                 status = APP_ERR_SIZE;
             else
                 status = APP_SlotWrite(slot, offset, &pUART_Command->Data[12], len);
-            struct __attribute__((packed)) {
-                Header_t Header;
-                uint8_t  Slot;
-                uint8_t  Status;
-            } Reply;
-            Reply.Header.ID   = 0x0735;
-            Reply.Header.Size = 2;
-            Reply.Slot        = slot;
-            Reply.Status      = status;
-            SendReply(Port, &Reply, sizeof(Reply));
+            uart_slot_status(Port,0x0735,slot,status);
             break;
         }
 
@@ -1550,16 +1438,7 @@ static void UART_HandleCommand(uint32_t Port)
             uint8_t  status = APP_ValidateSlot(slot, NULL);
             // Also when refused: an incompatible app is installed and listed all the same.
             APP_NotifySlotChanged();
-            struct __attribute__((packed)) {
-                Header_t Header;
-                uint8_t  Slot;
-                uint8_t  Status;
-            } Reply;
-            Reply.Header.ID   = 0x0737;
-            Reply.Header.Size = 2;
-            Reply.Slot        = slot;
-            Reply.Status      = status;
-            SendReply(Port, &Reply, sizeof(Reply));
+            uart_slot_status(Port,0x0737,slot,status);
             break;
         }
 
@@ -1568,16 +1447,9 @@ static void UART_HandleCommand(uint32_t Port)
             if (pUART_Command->Header.Size != 12u) break;
             gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)
             uint8_t  slot   = pUART_Command->Data[0];
-            uint32_t offset = (uint32_t)pUART_Command->Data[2]
-                            | ((uint32_t)pUART_Command->Data[3] << 8)
-                            | ((uint32_t)pUART_Command->Data[4] << 16)
-                            | ((uint32_t)pUART_Command->Data[5] << 24);
-            uint16_t len    = (uint16_t)(pUART_Command->Data[6]
-                            | ((uint16_t)pUART_Command->Data[7] << 8));
-            uint32_t ts     = (uint32_t)pUART_Command->Data[8]
-                            | ((uint32_t)pUART_Command->Data[9] << 8)
-                            | ((uint32_t)pUART_Command->Data[10] << 16)
-                            | ((uint32_t)pUART_Command->Data[11] << 24);
+            uint32_t offset = uart_le32(&pUART_Command->Data[2]);
+            uint16_t len    = uart_le16(&pUART_Command->Data[6]);
+            uint32_t ts     = uart_le32(&pUART_Command->Data[8]);
             struct __attribute__((packed)) {
                 Header_t Header;
                 uint8_t  Slot;

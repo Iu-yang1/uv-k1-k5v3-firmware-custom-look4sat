@@ -74,6 +74,11 @@ void FW_ASSETS_Read(const void *src, void *dst, uint32_t len)
     /* The Safe variant waits for a pending erase/program (RX/TX log, settings)
      * to finish: a read issued while the chip is busy returns garbage. */
     uint32_t offset=(uint32_t)((uintptr_t)src-(uintptr_t)__fw_assets_start)+MB_ASSET_HEADER_SIZE;
+    if(offset<MB_ASSET_HEADER_SIZE || offset-MB_ASSET_HEADER_SIZE>FW_ASSETS_PayloadSize() ||
+       len>FW_ASSETS_PayloadSize()-(offset-MB_ASSET_HEADER_SIZE)){
+        memset(dst,0,len);
+        return;
+    }
     uint8_t *out=dst;
     while(len){
         uint32_t n;

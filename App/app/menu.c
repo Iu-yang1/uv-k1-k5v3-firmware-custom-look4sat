@@ -2308,12 +2308,13 @@ static void MENU_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
     if (!bKeyPressed)
         return;
 
+    if (!bKeyHeld) {
+        gInputBoxIndex = 0;
+        gBeepToPlay = BEEP_1KHZ_60MS_OPTIONAL;
+    }
+
     if (gScanMixEditorActive)
     {
-        if (!bKeyHeld) {
-            gInputBoxIndex = 0;
-            gBeepToPlay = BEEP_1KHZ_60MS_OPTIONAL;
-        }
 #ifdef ENABLE_FEAT_F4HWN
         if (!gEeprom.SET_NAV)
             Direction = -Direction;
@@ -2326,11 +2327,6 @@ static void MENU_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
                                                         MR_CHANNELS_LIST - 1);
         gRequestDisplayScreen = DISPLAY_MENU;
         return;
-    }
-
-    if (!bKeyHeld) {
-        gInputBoxIndex = 0;
-        gBeepToPlay = BEEP_1KHZ_60MS_OPTIONAL;
     }
 
 #ifdef ENABLE_FEAT_F4HWN_MENU_CAT
@@ -2441,9 +2437,10 @@ static void MENU_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
             return;
     }
 
-    if(m == MENU_S_PRI_CH_1 || m == MENU_S_PRI_CH_2)
+    static int16_t last;
+    const bool priority = m == MENU_S_PRI_CH_1 || m == MENU_S_PRI_CH_2;
+    if(priority)
     {
-        static int16_t last;
 
         if(gSubMenuSelection == MR_CHANNELS_MAX) {
             if(Direction > 0)
@@ -2458,9 +2455,14 @@ static void MENU_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
             }
         }
 
-        Channel = RADIO_FindNextChannel(gSubMenuSelection + Direction, Direction, bCheckScanList, VFO);
-        if (Channel != 0xFFFF)
-            gSubMenuSelection = Channel;
+    }
+
+    Channel = RADIO_FindNextChannel(gSubMenuSelection + Direction, Direction, bCheckScanList, VFO);
+    if (Channel != 0xFFFF)
+        gSubMenuSelection = Channel;
+
+    if(priority)
+    {
 
         if(Direction > 0 && gSubMenuSelection < last)
         {
@@ -2475,16 +2477,8 @@ static void MENU_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
             last = Channel;
         }
 
-        gRequestDisplayScreen = DISPLAY_MENU;
     }
-    else
-    {
-        Channel = RADIO_FindNextChannel(gSubMenuSelection + Direction, Direction, bCheckScanList, VFO);
-        if (Channel != 0xFFFF)
-            gSubMenuSelection = Channel;
-
-        gRequestDisplayScreen = DISPLAY_MENU;
-    }
+    gRequestDisplayScreen = DISPLAY_MENU;
 }
 
 void MENU_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)

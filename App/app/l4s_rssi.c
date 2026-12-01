@@ -4,7 +4,7 @@
 
 bool L4S_RssiDue(const L4S_State *s, uint32_t now, bool transmitting)
 {
-    return s->session && !transmitting &&
+    return L4S_Tracking(s) && !transmitting &&
         (s->rssi_dbm == L4S_RSSI_UNKNOWN || (uint32_t)(now - s->rssi_sampled_at) >= 100u);
 }
 

@@ -6,7 +6,7 @@ import sys
 import zlib
 from pathlib import Path
 
-NAMES = ("status", "menu", "storage", "native_menu_value", "native_menu_layout")
+NAMES = ("status", "menu", "storage", "native_menu_value", "native_menu_layout", "ephemeris")
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "App/apps"))
 from pack_banked_app import lz4_block
 
@@ -34,7 +34,8 @@ def main():
                         "-nostdlib", "-I", str(args.root / "App"),
                         f"-DL4S_RENDER_PAGE={page}",
                         str(args.root / {"native_menu_value":"App/ui/menu_value_bank.c",
-                                         "native_menu_layout":"App/ui/menu_layout_bank.c"}.get(name,"App/ui/l4s_render_bank.c")),
+                                         "native_menu_layout":"App/ui/menu_layout_bank.c",
+                                         "ephemeris":"App/app/l4s_ephemeris_bank.c"}.get(name,"App/ui/l4s_render_bank.c")),
                         "-Wl,-T," + str(args.root / "App/ui/l4s_render_bank.ld"),
                         "-Wl,--gc-sections", "-Wl,--build-id=none",
                         "-Wl,--no-warn-rwx-segment", "-lgcc", "-o", str(elf)], check=True)
@@ -54,7 +55,8 @@ def main():
         print(f"L4S render bank {name}: {len(payload)} bytes, stored {len(stored)} bytes")
     generated.extend(["const FW_CodeImage l4s_render_images[L4S_RENDER_COUNT] = {", *entries[:3], "};",
                       "const FW_CodeImage native_menu_value_image = " + entries[3].strip().rstrip(",") + ";",
-                      "const FW_CodeImage native_menu_layout_image = " + entries[4].strip().rstrip(",") + ";"])
+                      "const FW_CodeImage native_menu_layout_image = " + entries[4].strip().rstrip(",") + ";",
+                      "const FW_CodeImage l4s_ephemeris_image = " + entries[5].strip().rstrip(",") + ";"])
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text("\n".join(generated) + "\n", encoding="utf-8")
 

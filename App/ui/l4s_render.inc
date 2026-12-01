@@ -157,7 +157,8 @@ static void render_status(const L4S_RenderContext *c)
     if (!s->session && !s->local_tracking) {
         o->bold("LOOK4SAT",0,127,0);
         o->large("CONNECT USB",0,127,2,8);
-        o->small("WAIT FOR TRACKING",0,127,4);
+        o->small("8:OFFLINE TRACK",0,127,4);
+        if(s->error)o->small("SYNC TIME + CACHE",0,127,5);
         o->small("EXIT:BACK",0,127,6);
         o->blit();return;
     }

@@ -83,7 +83,7 @@ static uint8_t macro_command(const uint8_t *p,size_t n){
 }
 static const L4S_Ops ops={enter,leave,validate,apply,mode,tone,ptt,stop,cw,
                          tx_state,cw_active,cw_failed,cw_progress,can_retune,profile,store_command,store_reply,
-                         apply_settings,macro_command,Host_MacrosReply};
+                         apply_settings,macro_command,Host_MacrosReply,NULL};
 void Host_StoreEnsure(void);
 EXPORT void Host_Reset(void) { Host_StoreEnsure();tx=progress=0;active=denied=false;starts=leaves=writes=0;clock_ms=0;key_latch=false;memset(&menu,0,sizeof(menu));L4S_Init(&state,&ops);observed_store_generation=L4S_GetStore()->generation; }
 EXPORT void Host_Tick(uint32_t now) {

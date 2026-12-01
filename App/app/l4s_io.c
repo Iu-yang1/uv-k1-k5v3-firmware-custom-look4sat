@@ -22,7 +22,7 @@ bool L4S_FilterKey(L4S_State *state, KEY_Code_t key, bool pressed, bool *release
         if (!pressed) *release_latch=false;
         return true;
     }
-    if (!state->session) return false;
+    if (!L4S_Tracking(state)) return false;
     if (key==KEY_EXIT && pressed) {
         *release_latch=true;
         L4S_Abort(state,L4S_CANCELLED);

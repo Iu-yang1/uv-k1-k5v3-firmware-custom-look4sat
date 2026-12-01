@@ -126,6 +126,7 @@ if(ENABLE_L4S_CONTROL AND ENABLE_FEAT_F4HWN_FW_ASSETS AND ENABLE_FEAT_F4HWN_OVER
                 App/app/l4s_menu_value.inc
                 App/ui/menu_value_bank.c App/ui/menu_value.h App/ui/menu_value.inc
                 App/ui/menu_layout_bank.c App/ui/menu_layout.h App/ui/menu_layout.inc
+                App/app/l4s_ephemeris_bank.c App/app/l4s_ephemeris.h App/app/l4s_ephemeris.inc
                 App/apps/pack_banked_app.py App/apps/pack_app.py
                 App/app/l4s_protocol.h App/app/l4s_settings.h App/app/l4s_store.h
                 App/app/l4s_macros.h App/helper/rssi.h App/fw_code.h App/driver/keyboard.h

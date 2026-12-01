@@ -20,6 +20,12 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#ifdef ENABLE_OVERLAY_8K
+#define PY25Q16_OVERLAY_WORKSPACE_SIZE 8192u
+#else
+#define PY25Q16_OVERLAY_WORKSPACE_SIZE 4096u
+#endif
+
 void PY25Q16_Init();
 void PY25Q16_ReadBuffer(uint32_t Address, void *pBuffer, uint32_t Size);
 void PY25Q16_ReadBufferSafe(uint32_t Address, void *pBuffer, uint32_t Size);
@@ -48,11 +54,6 @@ void PY25Q16_ReadBufferPhysical(uint32_t Address, void *pBuffer, uint32_t Size);
 
 /* Physical erase granularity exposed by the raw host protocol. */
 #define PY25Q16_SECTOR_SIZE 0x00001000u
-#ifdef ENABLE_OVERLAY_8K
-#define PY25Q16_OVERLAY_WORKSPACE_SIZE 8192u
-#else
-#define PY25Q16_OVERLAY_WORKSPACE_SIZE 4096u
-#endif
 
 /* Device-specific calibration occupies the start of this protected sector. */
 #define PY25Q16_CALIBRATION_SECTOR_BASE 0x00010000u

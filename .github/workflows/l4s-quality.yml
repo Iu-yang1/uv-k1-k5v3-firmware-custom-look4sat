@@ -36,7 +36,7 @@ jobs:
       - name: Run native L4S regression suite
         run: |
           cd tools/l4s
-          python3 -m unittest -v test_alpha8 test_cw_start test_display test_dual_watch_tx test_io test_profiles test_protocol test_receive_audio test_rssi test_store test_store_protocol test_upstream_compat
+          python3 -m unittest -v test_alpha8 test_cw_start test_display test_dual_watch_tx test_io test_profiles test_protocol test_receive_audio test_rssi test_store test_store_protocol test_upstream_compat test_ephemeris
 
   aislop-review:
     runs-on: ubuntu-latest

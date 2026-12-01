@@ -35,7 +35,7 @@
 #define CONFIG_COUNT        4u
 #define STATE_FIRST         (CONFIG_FIRST + CONFIG_COUNT)
 #define APP_SLOT_FIRST      (STATE_FIRST + 2u)
-#define APP_SLOT_COUNT      100u
+#define APP_SLOT_COUNT      84u
 #define FW_ASSET_FIRST      (APP_SLOT_FIRST + APP_SLOT_COUNT)
 #define FW_ASSET_COUNT      FW_SLOT_COUNT
 #define SONIC_FIRST         (FW_ASSET_FIRST + FW_ASSET_COUNT)
@@ -149,8 +149,8 @@ _Static_assert(sizeof(state_record_t) == 24u &&
                offsetof(state_record_t, state_crc32) == 20u,
                "multiboot state layout changed");
 _Static_assert(APP_REGION_BASE + APP_SLOT_COUNT * APP_SLOT_STRIDE ==
-               FW_ASSET_REGION_BASE,
-               "app slots must end where firmware assets start");
+               0x1AA000u,
+               "app slots must end where ephemeris starts");
 _Static_assert(FW_ASSET_REGION_BASE + FW_ASSET_COUNT * FW_ASSET_SLOT_SIZE ==
                SONIC_REGION_BASE,
                "firmware assets must end where Sonic 4K starts");

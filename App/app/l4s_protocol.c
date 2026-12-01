@@ -342,6 +342,8 @@ size_t L4S_Handle(L4S_State *s, const uint8_t *body, size_t length, uint32_t now
 #endif
         p[40]=0x0f; p[41]=0x09; /* RX FM/AM/USB/CW; TX FM/CW only. */
         data_size=42;
+    } else if(cmd==L4S_EPHEMERIS && s->ops->ephemeris_reply) {
+        data_size=s->ops->ephemeris_reply(out+12);
     } else if(cmd==L4S_DIAGNOSTICS && result==L4S_APPLIED) {
         const bool dbm=length==13 && body[12]==2;
         uint8_t *p=out+12;p[0]=dbm?2:1;p[1]=s->stop_reason;p[2]=s->last_rejection;

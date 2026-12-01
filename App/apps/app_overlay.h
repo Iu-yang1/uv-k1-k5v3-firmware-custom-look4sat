@@ -34,10 +34,10 @@
  * External-flash "Apps" region (carved from the free space in the PY25Q16 map,
  * after the multiboot markers and before the Sonic 4K reserve):
  *
- *   0x102000  slot 0   ]  100 slots x 8 KiB = 800 KiB
+ *   0x102000  slot 0   ]  84 slots x 8 KiB = 672 KiB
  *   0x104000  slot 1   ]  each slot: 4 KiB header sector + 4 KiB code
  *     ...              ]
- *   0x1C8000  slot 99  ]
+ *   0x1A8000  slot 83  ]
  *
  * Header sector layout (slot-relative):
  *
@@ -66,7 +66,7 @@
 #define APP_SLOT_STRIDE   0x00002000u   /* 8 KiB per slot                        */
 #define APP_CODE_OFFSET   0x00001000u   /* code starts after the 4 KiB header sector */
 #define APP_SECTOR_SIZE   0x00001000u   /* external NOR erase granularity        */
-#define APP_SLOT_COUNT    100u
+#define APP_SLOT_COUNT    84u
 #define APP_SLOT_READ_MAX 128u          /* largest host read of one slot          */
 #define APP_SLOT_BASE(s)  (APP_REGION_BASE + (uint32_t)(s) * APP_SLOT_STRIDE)
 

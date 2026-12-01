@@ -4,6 +4,8 @@
 #include "l4s_io.h"
 #include "app/l4s_control.h"
 #include <string.h>
+#include "app/l4s_ephemeris.c"
+#include "app/l4s_eph_store.c"
 #include "app/l4s_ephemeris.inc"
 #ifdef _WIN32
 #define EXPORT __declspec(dllexport)
@@ -22,31 +24,44 @@ static unsigned starts, leaves, writes;
 void Host_StoreCancel(void);
 static uint32_t observed_store_generation;
 static L4S_EphCache eph;
-static uint8_t nor[2*L4S_EPH_SECTOR];
+static uint8_t nor[2*L4S_EPH_BANK_SIZE];
 static bool nor_initialized;
-static void eph_read(uint32_t a,void *p,unsigned n){memcpy(p,nor+a-L4S_EPH_A,n);}
-static bool eph_erase(uint32_t a){memset(nor+a-L4S_EPH_A,255,L4S_EPH_SECTOR);return true;}
+static bool eph_read(uint32_t a,void *p,unsigned n){
+    if(a<L4S_EPH_BANK_A||a-L4S_EPH_BANK_A>sizeof(nor)||n>sizeof(nor)-(a-L4S_EPH_BANK_A))return false;
+    memcpy(p,nor+a-L4S_EPH_BANK_A,n);return true;
+}
+static bool eph_erase(uint32_t a){
+    if(a<L4S_EPH_BANK_A||a>=L4S_EPH_BANK_B+L4S_EPH_BANK_SIZE||a%4096)return false;
+    memset(nor+a-L4S_EPH_BANK_A,255,4096);return true;
+}
 static bool eph_program(uint32_t a,const void *p,unsigned n){
-    const uint8_t *b=p;uint8_t *d=nor+a-L4S_EPH_A;
-    if(a%256+n>256)return false;
+    if(a<L4S_EPH_BANK_A||a>=L4S_EPH_BANK_B+L4S_EPH_BANK_SIZE||n>L4S_EPH_BANK_B+L4S_EPH_BANK_SIZE-a||a%256+n>256)return false;
+    const uint8_t *b=p;uint8_t *d=nor+a-L4S_EPH_BANK_A;
     for(unsigned j=0;j<n;j++)if((d[j]&b[j])!=b[j])return false;
     for(unsigned j=0;j<n;j++)d[j]&=b[j];
     return true;
 }
-static const L4S_EphOps eph_ops={eph_read,eph_erase,eph_program,L4S_CrcContinue};
+static bool eph_nor_busy(void){return false;}
+static const L4S_EphOps eph_ops={eph_read,eph_erase,eph_program,eph_nor_busy};
 static uint8_t eph_call(uint8_t action,const uint8_t *p,size_t n){
     L4S_EphCall q={.cache=&eph,.state=&state,.ops=&eph_ops,.data=p,.now=clock_ms,
         .length=n,.action=action,.result=L4S_NOT_READY,.allow_begin=!tx&&!state.local_tracking&&!state.store_busy};
-    eph_dispatch(&q);return q.result;
+    if(action<=EPH_TICK)eph_storage(&q);else eph_tracking(&q);
+    return q.result;
 }
 static uint8_t eph_command_host(const uint8_t *p,size_t n){
     uint8_t result=eph_call(EPH_COMMAND,p,n);
-    state.store_busy=eph.uploading||eph.committing;
+    state.store_busy=eph_busy(&eph)||L4S_StoreBusy(L4S_GetStore())||L4S_MacrosBusy(L4S_GetMacros());
     if(state.store_busy)state.pair_ready=false;
     return result;
 }
+static size_t eph_reply_host(uint8_t *p){
+    p[0]=1;p[1]=eph.store.phase;p[2]=eph.store.pending;p[3]=eph.clock.valid;
+    L4S_Write32(p+4,eph.store.bank.generation);L4S_Write32(p+8,eph.store.transaction);
+    L4S_Write32(p+12,eph.store.offset);L4S_Write16(p+16,eph.store.bank.count);return 18;
+}
 static bool enter(void) { return !tx && !L4S_StoreBusy(L4S_GetStore()); }
-static void leave(void) { Host_StoreCancel();eph.uploading=false;leaves++; }
+static void leave(void) { Host_StoreCancel();L4S_EphStoreCancel(&eph.store);leaves++; }
 static bool validate(const L4S_Pair *p) {
     return p->rx_hz>=18000000u && p->rx_hz<=1300000000u &&
         (!p->tx_enabled || (p->tx_hz>=144000000u && p->tx_hz<=148000000u) ||
@@ -108,14 +123,16 @@ static uint8_t macro_command(const uint8_t *p,size_t n){
 }
 static const L4S_Ops ops={enter,leave,validate,apply,mode,tone,ptt,stop,cw,
                          tx_state,cw_active,cw_failed,cw_progress,can_retune,profile,store_command,store_reply,
-                         apply_settings,macro_command,Host_MacrosReply,eph_command_host};
+                         apply_settings,macro_command,Host_MacrosReply,eph_command_host,eph_reply_host};
 void Host_DisplayFont(uint8_t);
 void Host_StoreEnsure(void);
 EXPORT void Host_Reset(void) { Host_DisplayFont(0);Host_StoreEnsure();if(!nor_initialized){memset(nor,255,sizeof(nor));nor_initialized=true;}memset(&eph,0,sizeof(eph));tx=progress=0;active=denied=false;starts=leaves=writes=0;clock_ms=0;key_latch=false;memset(&menu,0,sizeof(menu));L4S_Init(&state,&ops);observed_store_generation=L4S_GetStore()->generation; }
 EXPORT void Host_Tick(uint32_t now) {
     clock_ms=now;
     L4S_Tick(&state,now);
-    Host_StoreTick(now);Host_MacrosTick(now,state.session);state.store_busy=eph.uploading||eph.committing||L4S_StoreBusy(L4S_GetStore())||L4S_MacrosBusy(L4S_GetMacros());
+    if(eph.clock.valid&&(uint32_t)(now-eph.sync_tick)>=86400000u)eph.clock.valid=false;
+    if(eph_busy(&eph))eph_call(EPH_TICK,NULL,0);
+    Host_StoreTick(now);Host_MacrosTick(now,state.session);state.store_busy=eph_busy(&eph)||L4S_StoreBusy(L4S_GetStore())||L4S_MacrosBusy(L4S_GetMacros());
     if(L4S_GetStore()->generation!=observed_store_generation) {
         observed_store_generation=L4S_GetStore()->generation;state.pair_ready=false;
         if(state.profile_selected) {
@@ -169,17 +186,23 @@ EXPORT size_t Host_Encode(const uint8_t *body,size_t n,uint8_t *out) { return L4
 EXPORT void Host_TrackingView(unsigned page) { state.tracking_view=page%3; }
 
 EXPORT void Host_EphClear(void){memset(nor,255,sizeof(nor));memset(&eph,0,sizeof(eph));}
+EXPORT void Host_EphForeign(unsigned bank){if(bank<2)nor[bank*L4S_EPH_BANK_SIZE+8192]=0;}
+EXPORT uint8_t Host_EphSelect(int direction){
+    L4S_EphCall q={.cache=&eph,.state=&state,.ops=&eph_ops,.now=clock_ms,.action=EPH_SELECT,.direction=direction,.result=L4S_NOT_READY};
+    eph_tracking(&q);return q.result;
+}
 EXPORT uint8_t Host_EphStart(uint32_t now){
     clock_ms=now;
-    if(eph_call(EPH_LOAD,NULL,0)!=L4S_APPLIED || !L4S_StartLocal(&state,now))return L4S_NOT_READY;
-    state.settings.rx_base_hz=eph.header.rx_base;state.settings.tx_base_hz=eph.header.tx_base;
-    state.settings.rx_correction_hz=eph.header.rx_corr;state.settings.tx_correction_hz=eph.header.tx_corr;
-    state.rx_mode=eph.header.rx_mode;state.tx_mode=eph.header.tx_mode;state.step_hz=eph.header.step_hz;state.mode_ready=true;
+    if(!eph.initialized)eph_call(EPH_TICK,NULL,0);
+    if(Host_EphSelect(0)!=L4S_APPLIED||!L4S_StartLocal(&state,now))return L4S_NOT_READY;
+    state.settings.rx_base_hz=eph.pass.rx_base_hz;state.settings.tx_base_hz=eph.pass.tx_base_hz;
+    state.settings.rx_correction_hz=eph.pass.rx_corr;state.settings.tx_correction_hz=eph.pass.tx_corr;
+    state.rx_mode=eph.pass.rx_mode;state.tx_mode=eph.pass.tx_mode;state.step_hz=eph.pass.step_hz;state.mode_ready=true;
     return eph_call(EPH_SAMPLE,NULL,0);
 }
 EXPORT uint32_t Host_EphField(unsigned field){
     switch(field){case 0:return state.local_tracking;case 1:return state.pass_phase;
     case 2:return state.azimuth_tenths;case 3:return state.applied.rx_hz;case 4:return state.applied.tx_hz;
-    case 5:return state.pair_ready;case 6:return state.tx_window_open;case 7:return eph.header.generation;
+    case 5:return state.pair_ready;case 6:return state.tx_window_open;case 7:return eph.store.bank.generation;case 8:return eph.index;
     default:return state.pass_seconds;}
 }

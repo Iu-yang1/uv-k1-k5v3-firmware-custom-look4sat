@@ -18,6 +18,7 @@ New-Item -ItemType Directory -Path $hostOutput -Force | Out-Null
     (Join-Path $PSScriptRoot 'io_host.c') `
     (Join-Path $repoRoot 'App/ui/l4s.c') `
     (Join-Path $repoRoot 'App/font.c') `
+    (Join-Path $repoRoot 'App/font_alt.c') `
     (Join-Path $repoRoot 'App/external/printf/printf.c') `
     (Join-Path $PSScriptRoot 'display_host.c') `
     (Join-Path $PSScriptRoot 'host.c') `

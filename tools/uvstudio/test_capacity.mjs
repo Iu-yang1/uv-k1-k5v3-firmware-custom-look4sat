@@ -8,7 +8,7 @@ const start = source.indexOf('async function appDiscoverSlotCount(');
 const end = source.indexOf('async function appErase(', start);
 assert.ok(start >= 0 && end > start);
 const discover = vm.runInNewContext(source.slice(start, end) + '\nappDiscoverSlotCount');
-for (const count of [16, 48, 64, 100]) {
+for (const count of [16, 48, 64, 84, 100]) {
   test('discovers ' + count + ' physical slots including empty ones', async () => {
     let calls = 0;
     assert.equal(await discover(async slot => {

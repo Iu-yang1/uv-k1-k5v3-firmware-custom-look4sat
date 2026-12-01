@@ -151,8 +151,12 @@ static void render_status(const L4S_RenderContext *c)
     o->clear();
     if(!L4S_Tracking(s)){
         o->bold("LOOK4SAT",0,127,0);
-        o->large("CONNECT USB",0,127,2,8);
-        o->small("8:OFFLINE TRACK",0,127,4);
+        if(s->cached_preview){
+            o->bold(s->satellite_name,0,127,2);
+            o->format(text,sizeof(text),"AOS %u:%02u",(unsigned)(s->pass_seconds/60),(unsigned)(s->pass_seconds%60));
+            o->small(text,0,127,3);
+        }else o->large("CONNECT USB",0,127,2,8);
+        o->small("UP/DN 8:START",0,127,4);
         if(s->error)o->small("SYNC TIME + CACHE",0,127,5);
         o->small("EXIT:BACK",0,127,6);o->blit();return;
     }

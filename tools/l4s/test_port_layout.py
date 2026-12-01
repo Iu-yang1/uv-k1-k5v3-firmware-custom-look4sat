@@ -140,12 +140,12 @@ class PortLayoutTest(unittest.TestCase):
 
     def test_extended_slot_count_preserves_original_addresses_and_asset_boundary(self):
         path = "App/apps/app_overlay.h"
-        self.assertEqual(100, define(path, "APP_SLOT_COUNT"))
+        self.assertEqual(84, define(path, "APP_SLOT_COUNT"))
         self.assertEqual(0x102000, define(path, "APP_REGION_BASE"))
         self.assertEqual(0x2000, define(path, "APP_SLOT_STRIDE"))
         self.assertEqual(0x1000, define(path, "APP_CODE_OFFSET"))
-        self.assertEqual(define(path, "APP_REGION_BASE") + 100 * define(path, "APP_SLOT_STRIDE"),
-                         define("App/driver/mb_flash.h", "MB_ASSET_REGION_BASE"))
+        self.assertEqual(define(path, "APP_REGION_BASE") + 84 * define(path, "APP_SLOT_STRIDE"),
+                         define("App/app/l4s_ephemeris.h", "L4S_EPH_BANK_A"))
         for name in ("Look4Sat", "CWPractice"):
             data = (ROOT / "build/Apps" / (name + ".app")).read_bytes()
             header = struct.unpack("<4sHBBIIHH16s16sIIHH", data[:64])

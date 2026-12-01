@@ -891,6 +891,32 @@ static const char *UI_MENU_Name(uint8_t index, char *buffer)
     return buffer;
 }
 
+/* One indexed asset read replaces repeated resident switch branches. The
+ * table itself uses the same validated firmware asset pack as its strings.
+ * A zero width means the item needs the original special renderer. */
+typedef struct {
+    const char *text;
+    uint8_t width;
+} MenuChoice;
+
+static const MenuChoice menu_choices[] FW_ASSET = {
+#define MENU_CHOICE(id, table) [id] = { (table)[0], sizeof((table)[0]) },
+#include "menu_choices.def"
+#undef MENU_CHOICE
+};
+
+static bool UI_MENU_CopyChoice(unsigned id, int32_t selection, char *out)
+{
+    if (id >= ARRAY_SIZE(menu_choices))
+        return false;
+    MenuChoice choice;
+    FW_ASSETS_Read(&menu_choices[id], &choice, sizeof(choice));
+    if (!choice.width)
+        return false;
+    FW_ASSETS_ReadStr(out, choice.text + selection * choice.width, choice.width);
+    return true;
+}
+
 void UI_DisplayMenu(void)
 {
     const unsigned int menu_list_width = 6; // max no. of characters on the menu list (left side)
@@ -1039,6 +1065,7 @@ void UI_DisplayMenu(void)
         uint8_t gaugeMax = 0;
     //#endif
 
+    if (!UI_MENU_CopyChoice(m, gSubMenuSelection, String))
     switch (m)
     {
         case MENU_SQL:
@@ -1118,9 +1145,6 @@ void UI_DisplayMenu(void)
             break;
         }
 
-        case MENU_SFT_D:
-            MENU_SET_CHOICES(gSubMenu_SFT_D);
-            goto copy_menu_choice;
 
         case MENU_OFFSET:
             if (!gIsInSubMenu || gInputBoxIndex == 0)
@@ -1220,42 +1244,10 @@ void UI_DisplayMenu(void)
             snprintf(String, sizeof(String), "%s", gModulationStr[gSubMenuSelection]);
             break;
 
-        case MENU_COMPAND:
-        case MENU_ABR_ON_TX_RX:
-            MENU_SET_CHOICES(gSubMenu_RX_TX);
-            goto copy_menu_choice;
 
-        case MENU_BCL:
-        case MENU_BEEP:
-        case MENU_STE:
-        case MENU_D_ST:
-#ifdef ENABLE_DTMF_CALLING
-        case MENU_D_DCD:
-#endif
-        case MENU_D_LIVE_DEC:
-        #ifdef ENABLE_NOAA
-            case MENU_NOAA_S:
-        #endif
-#ifndef ENABLE_FEAT_F4HWN
-        case MENU_350TX:
-        case MENU_200TX:
-        case MENU_500TX:
-#endif
-        case MENU_350EN:
-#ifndef ENABLE_FEAT_F4HWN
-        case MENU_SCREN:
-#endif
-#ifdef ENABLE_FEAT_F4HWN
-        case MENU_SET_TMR:
-        case MENU_S_PRI:
-#endif
-            MENU_SET_CHOICES(gSubMenu_OFF_ON);
-            goto copy_menu_choice;
+
 
 #if defined(ENABLE_FEAT_F4HWN) && defined(ENABLE_FEAT_F4HWN_LOGO_SAV)
-        case MENU_SET_SAV:
-            MENU_SET_CHOICES(gSubMenu_SET_SAV);
-            goto copy_menu_choice;
 #endif
 
         case MENU_MEM_CH:
@@ -1357,9 +1349,6 @@ void UI_DisplayMenu(void)
                 snprintf(String, sizeof(String), "1:%u", gSubMenuSelection);
             break;
 
-        case MENU_TDR:
-            MENU_SET_CHOICES(gSubMenu_RXMode);
-            goto copy_menu_choice;
 
         #ifdef ENABLE_VOICE
             case MENU_VOICE:
@@ -1394,9 +1383,6 @@ void UI_DisplayMenu(void)
             }
             break;
 
-        case MENU_MDF:
-            MENU_SET_CHOICES(gSubMenu_MDF);
-            goto copy_menu_choice;
 
         case MENU_RP_STE:
             if (gSubMenuSelection == 0)
@@ -1442,9 +1428,6 @@ void UI_DisplayMenu(void)
         }
 
 #ifdef ENABLE_DTMF_CALLING
-        case MENU_D_RSP:
-            MENU_SET_CHOICES(gSubMenu_D_RSP);
-            goto copy_menu_choice;
 
         case MENU_D_HOLD:
             snprintf(String, sizeof(String), "%ds", gSubMenuSelection);
@@ -1454,13 +1437,7 @@ void UI_DisplayMenu(void)
             snprintf(String, sizeof(String), "%d*10ms", gSubMenuSelection);
             break;
 
-        case MENU_PTT_ID:
-            MENU_SET_CHOICES(gSubMenu_PTT_ID);
-            goto copy_menu_choice;
 
-        case MENU_BAT_TXT:
-            MENU_SET_CHOICES(gSubMenu_BAT_TXT);
-            goto copy_menu_choice;
 
 #ifdef ENABLE_DTMF_CALLING
         case MENU_D_LIST:
@@ -1472,13 +1449,7 @@ void UI_DisplayMenu(void)
             break;
 #endif
 
-        case MENU_PONMSG:
-            MENU_SET_CHOICES(gSubMenu_PONMSG);
-            goto copy_menu_choice;
 
-        case MENU_ROGER:
-            MENU_SET_CHOICES(gSubMenu_ROGER);
-            goto copy_menu_choice;
 
         case MENU_VOL: {
             // SysInf is paginated. Pages appear in this order, only when their
@@ -1609,9 +1580,6 @@ void UI_DisplayMenu(void)
             break;
         }
 
-        case MENU_RESET:
-            MENU_SET_CHOICES(gSubMenu_RESET);
-            goto copy_menu_choice;
 
         case MENU_F_LOCK:
 #ifdef ENABLE_FEAT_F4HWN
@@ -1646,13 +1614,7 @@ void UI_DisplayMenu(void)
             break;
         }
 
-        case MENU_BATTYP:
-            MENU_SET_CHOICES(gSubMenu_BATTYP);
-            goto copy_menu_choice;
 
-        case MENU_SET_NAV:
-            MENU_SET_CHOICES(gSubMenu_SET_NAV);
-            goto copy_menu_choice;
 
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
         case MENU_SET_CFG:
@@ -1783,14 +1745,7 @@ void UI_DisplayMenu(void)
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN
-        case MENU_SET_PTT:
-            MENU_SET_CHOICES(gSubMenu_SET_PTT);
-            goto copy_menu_choice;
 
-        case MENU_SET_TOT:
-        case MENU_SET_EOT:
-            MENU_SET_CHOICES(gSubMenu_SET_TOT);
-            goto copy_menu_choice;
 
         case MENU_SET_CTR:
             #ifdef ENABLE_FEAT_F4HWN_CTR
@@ -1822,14 +1777,7 @@ void UI_DisplayMenu(void)
             }
             break;
 
-        case MENU_SET_LCK:
-            MENU_SET_CHOICES(gSubMenu_SET_LCK);
-            goto copy_menu_choice;
 
-        case MENU_SET_MET:
-        case MENU_SET_GUI:
-            MENU_SET_CHOICES(gSubMenu_SET_MET);
-            goto copy_menu_choice;
 
         #ifdef ENABLE_FEAT_F4HWN_SET_FNT
             case MENU_SET_FNT:
@@ -1841,9 +1789,6 @@ void UI_DisplayMenu(void)
         #endif
 
         #ifdef ENABLE_FEAT_F4HWN_SCAN_FASTER
-            case MENU_SET_SCN:
-                MENU_SET_CHOICES(gSubMenu_SET_SCN);
-                goto copy_menu_choice;
         #endif
 
         #ifdef ENABLE_FEAT_F4HWN_AUDIO
@@ -1872,9 +1817,6 @@ void UI_DisplayMenu(void)
         #endif
 
         #ifdef ENABLE_FEAT_F4HWN_NARROWER
-            case MENU_SET_NFM:
-                MENU_SET_CHOICES(gSubMenu_SET_NFM);
-                goto copy_menu_choice;
         #endif
 
         #ifdef ENABLE_FEAT_F4HWN_VOL

@@ -15,6 +15,7 @@
  */
 
 #include <string.h>
+#include <stddef.h>
 
 #if !defined(ENABLE_OVERLAY)
     #include "py32f0xx.h"
@@ -232,22 +233,38 @@ void MENU_StopCssScan(void)
                             unsigned char: 1, default: 0), "Unsupported menu setting type"); \
     _Static_assert((id) <= UINT8_MAX && (minimum) >= 0 && \
                    (maximum) <= UINT8_MAX && (minimum) <= (maximum), "Invalid menu descriptor");
+#define MENU_VFO_SETTING(id, field, minimum, maximum) \
+    MENU_SETTING(id, ((VFO_Info_t *)0)->field, minimum, maximum) \
+    _Static_assert(offsetof(VFO_Info_t, field) <= UINT16_MAX, "VFO field offset overflow");
 #include "menu_settings.def"
 #undef MENU_SETTING
+#undef MENU_VFO_SETTING
 
 typedef struct {
-    unsigned char *value;
+    union {
+        unsigned char *value;
+        uint16_t offset;
+    } target;
     uint8_t id;
     uint8_t minimum;
     uint8_t maximum;
+    bool vfo;
 } MenuSetting;
 
 static const MenuSetting gMenuSettings[] = {
 #define MENU_SETTING(id, value, minimum, maximum) \
-    { (unsigned char *)&(value), (id), (minimum), (maximum) },
+    { { .value = (unsigned char *)&(value) }, (id), (minimum), (maximum), false },
+#define MENU_VFO_SETTING(id, field, minimum, maximum) \
+    { { .offset = offsetof(VFO_Info_t, field) }, (id), (minimum), (maximum), true },
 #include "menu_settings.def"
 #undef MENU_SETTING
+#undef MENU_VFO_SETTING
 };
+
+static unsigned char *MENU_SettingAddress(const MenuSetting *setting)
+{
+    return setting->vfo ? (unsigned char *)gTxVfo + setting->target.offset : setting->target.value;
+}
 
 static const MenuSetting *MENU_FindSetting(uint8_t id)
 {
@@ -300,15 +317,7 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
             *pMax = ARRAY_SIZE(gSubMenu_F_LOCK) - 1;
             break;
 
-        case MENU_TXP:
-            //*pMin = 0;
-            *pMax = ARRAY_SIZE(gSubMenu_TXP) - 1;
-            break;
 
-        case MENU_SFT_D:
-            //*pMin = 0;
-            *pMax = ARRAY_SIZE(gSubMenu_SFT_D) - 1;
-            break;
 
         case MENU_TDR:
             //*pMin = 0;
@@ -369,7 +378,6 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
             *pMax = ARRAY_SIZE(gSubMenu_RX_TX) - 1;
             break;
 
-        case MENU_BCL:
 #ifdef ENABLE_DTMF_CALLING
         case MENU_D_DCD:
 #endif
@@ -480,10 +488,6 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
 			*pMax = 7; // up to 800 Hz in 50 Hz steps
 			break;
 
-		case MENU_CW_SIDETONE_LEVEL:
-			*pMin = 0;
-			*pMax = CW_SIDETONE_LEVEL_MAX;  // 0=off, 1-15 are volume levels
-			break;
 
 		case MENU_CW_KEYER_MODE:
 			*pMin = 0;
@@ -508,25 +512,9 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
 			*pMax = 3;  // show, record, play, repeat
 			break;
 
-		case MENU_CW_MSG_REPEAT:
-			*pMin = 0;
-			*pMax = 127;  // 0-127 menu value (stored as seconds)
-			break;
 
-		case MENU_CW_ROGER_DITS:
-			*pMin = CW_ROGER_DAH_DITS_MIN;
-			*pMax = CW_ROGER_DAH_DITS_MAX;
-			break;
 
-		case MENU_CW_BKIN:
-			*pMin = 0;  // off
-			*pMax = 1;  // on
-			break;
 
-		case MENU_CW_HANG:
-			*pMin = CW_HANG_10MS_MIN;  // 10 ms steps
-			*pMax = CW_HANG_10MS_MAX;
-			break;
 
 #endif
 #ifdef ENABLE_FEAT_F4HWN_SLEEP
@@ -619,8 +607,11 @@ void MENU_AcceptSetting(void)
             gSubMenuSelection = setting->minimum;
         else if (gSubMenuSelection > setting->maximum)
             gSubMenuSelection = setting->maximum;
-        *setting->value = (unsigned char)gSubMenuSelection;
-        gRequestSaveSettings = true;
+        *MENU_SettingAddress(setting) = (unsigned char)gSubMenuSelection;
+        if (setting->vfo)
+            gRequestSaveChannel = 1;
+        else
+            gRequestSaveSettings = true;
         return;
     }
     int32_t        Min;
@@ -655,10 +646,6 @@ void MENU_AcceptSetting(void)
             }
             return;
 
-        case MENU_TXP:
-            gTxVfo->OUTPUT_POWER = gSubMenuSelection;
-            gRequestSaveChannel = 1;
-            return;
 
         case MENU_T_DCS:
             pConfig = &gTxVfo->freq_config_TX;
@@ -704,10 +691,6 @@ void MENU_AcceptSetting(void)
             gRequestSaveChannel = 1;
             return;
         }
-        case MENU_SFT_D:
-            gTxVfo->TX_OFFSET_FREQUENCY_DIRECTION = gSubMenuSelection;
-            gRequestSaveChannel                   = 1;
-            return;
 
         case MENU_OFFSET:
             gTxVfo->TX_OFFSET_FREQUENCY = gSubMenuSelection;
@@ -735,10 +718,6 @@ void MENU_AcceptSetting(void)
             return;
 #endif
 
-        case MENU_BCL:
-            gTxVfo->BUSY_CHANNEL_LOCK = gSubMenuSelection;
-            gRequestSaveChannel       = 1;
-            return;
 
         case MENU_MEM_CH:
             gTxVfo->CHANNEL_SAVE = gSubMenuSelection;
@@ -1080,22 +1059,13 @@ void MENU_AcceptSetting(void)
 			// UART_Send(buf, strlen(buf));
 			break;
 
-		case MENU_CW_SIDETONE_LEVEL:
-			gEeprom.CW_SIDETONE_LEVEL = gSubMenuSelection;
-			break;
 
 		case MENU_CW_KEYER_MODE:
 			gEeprom.CW_KEYER_MODE = gSubMenuSelection;
 			CW_KeyerResetRuntime();  // avoid stale squeeze/tracker state bleeding across mode switch
 			break;
 
-		case MENU_CW_BKIN:
-			gEeprom.CW_BREAKIN_ENABLE = gSubMenuSelection;  // 0=off, 1=on
-			break;
 
-		case MENU_CW_HANG:
-			gEeprom.CW_HANG_10MS = gSubMenuSelection;
-			break;
 
 		case MENU_CW_KEY_INPUT:
 			// Map menu selection (0-10) to bit-mapped value
@@ -1162,13 +1132,7 @@ void MENU_AcceptSetting(void)
 			}
 			break;
 
-		case MENU_CW_MSG_REPEAT:
-			gEeprom.CW_MESSAGE_REPEAT_DELAY = gSubMenuSelection;
-			break;
 
-		case MENU_CW_ROGER_DITS:
-			gEeprom.CW_ROGER_DAH_DITS = gSubMenuSelection;
-			break;
 #endif
 
     }
@@ -1203,7 +1167,7 @@ void MENU_ShowCurrentSetting(void)
     const MenuSetting *setting = MENU_FindSetting(menu_id);
     if (setting != NULL)
     {
-        gSubMenuSelection = *setting->value;
+        gSubMenuSelection = *MENU_SettingAddress(setting);
         return;
     }
     switch (menu_id)
@@ -1221,9 +1185,6 @@ void MENU_ShowCurrentSetting(void)
             gSubMenuSelection = FREQUENCY_GetSortedIdxFromStepIdx(gTxVfo->STEP_SETTING);
             break;
 
-        case MENU_TXP:
-            gSubMenuSelection = gTxVfo->OUTPUT_POWER;
-            break;
 
         case MENU_RESET:
             gSubMenuSelection = 0;
@@ -1286,9 +1247,6 @@ void MENU_ShowCurrentSetting(void)
             gSubMenuSelection = (gTxVfo->freq_config_TX.CodeType == CODE_TYPE_CONTINUOUS_TONE) ? gTxVfo->freq_config_TX.Code + 1 : 0;
             break;
 
-        case MENU_SFT_D:
-            gSubMenuSelection = gTxVfo->TX_OFFSET_FREQUENCY_DIRECTION;
-            break;
 
         case MENU_OFFSET:
             gSubMenuSelection = gTxVfo->TX_OFFSET_FREQUENCY;
@@ -1304,9 +1262,6 @@ void MENU_ShowCurrentSetting(void)
             break;
 #endif
 
-        case MENU_BCL:
-            gSubMenuSelection = gTxVfo->BUSY_CHANNEL_LOCK;
-            break;
 
         case MENU_MEM_CH:
             #if 0
@@ -1548,19 +1503,10 @@ void MENU_ShowCurrentSetting(void)
 		case MENU_CW_FREQ:
 			gSubMenuSelection = (gEeprom.CW_TONE_FREQUENCY - 45) / 5;
 			break;
-		case MENU_CW_SIDETONE_LEVEL:
-			gSubMenuSelection = gEeprom.CW_SIDETONE_LEVEL;
-			break;
 		case MENU_CW_KEYER_MODE:
 			gSubMenuSelection = gEeprom.CW_KEYER_MODE;
 			break;
-		case MENU_CW_BKIN:
-			gSubMenuSelection = gEeprom.CW_BREAKIN_ENABLE;
-			break;
 
-		case MENU_CW_HANG:
-			gSubMenuSelection = gEeprom.CW_HANG_10MS;
-			break;
 
 		case MENU_CW_KEY_INPUT:
 			gSubMenuSelection = gEeprom.CW_KEY_INPUT_MENU;
@@ -1573,13 +1519,7 @@ void MENU_ShowCurrentSetting(void)
 			gSubMenuSelection = 0;  // Default to showing current macro
 			break;
 
-		case MENU_CW_MSG_REPEAT:
-			gSubMenuSelection = gEeprom.CW_MESSAGE_REPEAT_DELAY;
-			break;
 
-		case MENU_CW_ROGER_DITS:
-			gSubMenuSelection = gEeprom.CW_ROGER_DAH_DITS;
-			break;
 #endif
 
         default:

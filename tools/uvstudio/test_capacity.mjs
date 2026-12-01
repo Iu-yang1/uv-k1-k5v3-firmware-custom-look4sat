@@ -27,3 +27,34 @@ test('unknown geometry fails explicitly', async () => {
 test('unexpected status cannot become a valid slot', async () => {
   await assert.rejects(discover(async slot => ({status: slot === 100 ? 1 : 6})), /Unexpected/);
 });
+
+const packagePath=(process.argv[2]??'upstream-site/uvstudio/js/flash.js').replace(/flash\.js$/,'firmware-package.js');
+const sandbox={Uint8Array,DataView};
+vm.runInNewContext(readFileSync(packagePath,'utf8'),sandbox);
+const fw=sandbox.UVStudioFirmwarePackage;
+for(const size of [0x4000,0x4001,0x5000,0x5001]){
+  test('firmware pack boundary '+size,()=>{
+    const pack=new Uint8Array(size);
+    const view=new DataView(pack.buffer);
+    view.setUint32(0,0x31415746,true);
+    view.setUint16(4,1,true);
+    view.setUint16(6,32,true);
+    view.setUint32(8,size-32,true);
+    view.setUint32(12,fw.crc32(pack.subarray(32)),true);
+    if(size>0x5000)assert.throws(()=>fw.parseAssetPack(pack),/larger/);
+    else assert.equal(fw.parseAssetPack(pack).payloadSize,size-32);
+  });
+}
+const infoStart=source.indexOf('async function assetInfo(');
+const infoEnd=source.indexOf('async function assetErase(',infoStart);
+for(const [length,capacity] of [[52,16384],[53,20480]]){
+  test('asset INFO negotiation '+length+' bytes',async()=>{
+    const data=new Uint8Array(length);
+    if(length===53)data[52]=20;
+    const info=vm.runInNewContext(source.slice(infoStart,infoEnd)+'\nassetInfo',{
+      Uint8Array,MSG_ASSET_INFO:0x0750,MSG_ASSET_INFO_RESP:0x0751,
+      window:{UVStudioFirmwarePackage:fw},slotCommand:async()=>data
+    });
+    assert.equal((await info(0)).capacity,capacity);
+  });
+}

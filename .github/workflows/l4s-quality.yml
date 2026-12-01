@@ -18,7 +18,8 @@ jobs:
       - name: Native menu equivalence and formatting
         run: |
           node tools/check-menu-settings.mjs
-          python3 -m unittest discover -s tools/l4s -p test_native_menu.py
+          python3 -m unittest discover -s tools/l4s -p 'test_native_*.py'
+          python3 -m unittest discover -s tools/l4s -p test_resident_storage.py
       - name: Build L4S native host simulation
         run: |
           mkdir -p build/host

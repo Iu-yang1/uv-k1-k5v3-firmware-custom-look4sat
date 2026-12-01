@@ -429,15 +429,16 @@ static void start_ephemeris(void)
     const L4S_EphHeader *h=&eph.header;
     uint8_t identity[48];
     memcpy(identity,h->key,16);memcpy(identity+16,h->key,16);memcpy(identity+32,h->name,16);
-    if(select_profile(0,identity)!=L4S_APPLIED || !set_mode(h->rx_mode,h->tx_mode,h->narrow)){
+    const uint8_t rx=h->rx_mode==L4S_CW_MODE && h->tx_mode==L4S_CW_MODE?L4S_USB:h->rx_mode;
+    if(select_profile(0,identity)!=L4S_APPLIED || !set_mode(rx,h->tx_mode,h->narrow)){
         L4S_Abort(&state,L4S_NOT_READY);return;
     }
     state.settings.rx_base_hz=h->rx_base;state.settings.tx_base_hz=h->tx_base;
     state.settings.rx_correction_hz=h->rx_corr;state.settings.tx_correction_hz=h->tx_corr;
     state.settings.tx_tone=h->tx_tone;state.settings.rx_tone=h->rx_tone;
-    state.rx_mode=h->rx_mode;state.tx_mode=h->tx_mode;state.narrow=h->narrow;
+    state.rx_mode=rx;state.tx_mode=h->tx_mode;state.narrow=h->narrow;
     state.step_hz=h->step_hz;state.mode_ready=true;
-    apply_tone(&gRxVfo->freq_config_RX,h->rx_mode==L4S_FM?h->rx_tone:0);
+    apply_tone(&gRxVfo->freq_config_RX,rx==L4S_FM?h->rx_tone:0);
     apply_tone(&gTxVfo->freq_config_TX,h->tx_mode==L4S_FM?h->tx_tone:0);
     setup_receive();last_eph_tick=millis()-250;
 }
@@ -450,7 +451,10 @@ void L4S_ControlTick(void)
 {
     if (!initialized) { L4S_Init(&state,&ops);L4S_StoreInit(&store,&store_ops,&transaction_workspace.store);L4S_MacrosInit(&macros,&store_ops,transaction_workspace.macros);initialized=true; }
     if(eph.clock_valid && (uint32_t)(millis()-eph.sync_tick)>=L4S_EPH_CLOCK_MAX)eph.clock_valid=false;
-    if(start_cached && gKeyReading0==KEY_INVALID && gKeyReading1==KEY_INVALID){start_cached=false;start_ephemeris();}
+    if(start_cached && gKeyReading0==KEY_INVALID && gKeyReading1==KEY_INVALID){
+        start_cached=false;
+        if(!L4S_Active() && gScreenToDisplay==DISPLAY_L4S && !GPIO_IsPttPressed())start_ephemeris();
+    }
     if (requested_page) {
         const uint8_t page = requested_page;
         requested_page = 0;

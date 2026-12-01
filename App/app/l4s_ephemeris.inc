@@ -17,7 +17,7 @@ static bool eph_header(const L4S_EphHeader *h)
        h->rx_corr < -100000 || h->rx_corr>100000 || h->tx_corr < -100000 || h->tx_corr>100000 ||
        h->step_hz<10 || h->step_hz>10000 || h->step_hz%10 ||
        h->rx_mode>L4S_CW_MODE || (h->tx_mode!=L4S_FM && h->tx_mode!=L4S_CW_MODE) ||
-       h->narrow>2 || h->tx_tone>50 || h->rx_tone>50 || h->reserved || h->reserved_tail)return false;
+       h->narrow>2 || h->tx_tone>50 || h->rx_tone>50 || h->reserved || h->los_offset_ms>(uint32_t)(h->count-1)*h->step_ms)return false;
     for(unsigned i=0;i<16;i++)if(h->name[i] && (h->name[i]<' ' || h->name[i]>'~'))return false;
     return true;
 }
@@ -87,13 +87,17 @@ static uint32_t eph_target(uint32_t hz,int32_t rate,uint16_t step,int32_t correc
     shifted=(shifted+step/2)/step*step+correction;
     return (uint32_t)((shifted+5)/10*10);
 }
+static uint32_t eph_duration(const L4S_EphHeader *h)
+{
+    return h->los_offset_ms?h->los_offset_ms:(uint32_t)(h->count-1)*h->step_ms;
+}
 static uint8_t eph_sample(L4S_EphCall *q)
 {
     L4S_EphCache *c=q->cache;L4S_State *s=q->state;
     uint32_t sec;uint16_t ms;
     if(!eph_clock(c,q->now,&sec,&ms))return L4S_NOT_READY;
     int32_t offset=eph_offset(&c->header,sec,ms);
-    uint32_t duration=(uint32_t)(c->header.count-1)*c->header.step_ms;
+    uint32_t duration=eph_duration(&c->header);
     if(offset<0){
         s->context_valid=false;s->pair_ready=false;s->pass_phase=1;
         s->pass_seconds=offset==INT32_MIN?86400u:((uint32_t)(-offset)+999)/1000;
@@ -132,7 +136,7 @@ static uint8_t eph_sample(L4S_EphCall *q)
         s->applied.rx_hz=pair.rx_hz;s->applied.tx_hz=pair.tx_hz;
         s->applied.tx_enabled=pair.tx_enabled;s->applied.revision=pair.revision;
     }
-    s->pair_ready=true;
+    s->pair_ready=true;s->error=0;
     return L4S_APPLIED;
 }
 static uint8_t eph_command(L4S_EphCall *q)
@@ -198,7 +202,7 @@ static void eph_dispatch(L4S_EphCall *q)
     L4S_EphCache *c=q->cache;
     c->address=eph_active(q->ops,&c->header);
     if(!c->address || !eph_clock(c,q->now,&sec,&ms) ||
-       eph_offset(&c->header,sec,ms)>=(int32_t)((c->header.count-1u)*c->header.step_ms))
+       eph_offset(&c->header,sec,ms)>=(int32_t)eph_duration(&c->header))
         q->result=L4S_NOT_READY;
     else q->result=L4S_APPLIED;
 }

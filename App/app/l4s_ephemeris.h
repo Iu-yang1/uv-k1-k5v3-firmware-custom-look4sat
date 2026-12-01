@@ -19,7 +19,7 @@ typedef struct {
     uint8_t rx_mode,tx_mode,narrow,tx_tone,rx_tone,reserved;
     uint8_t key[16];
     char name[16];
-    uint32_t reserved_tail;
+    uint32_t los_offset_ms; /* exact LOS relative to start_utc; 0 = last sample */
 } L4S_EphHeader;
 typedef struct {
     uint16_t az;

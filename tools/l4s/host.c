@@ -4,6 +4,7 @@
 #include "l4s_io.h"
 #include "app/l4s_control.h"
 #include <string.h>
+#include "app/l4s_ephemeris.inc"
 #ifdef _WIN32
 #define EXPORT __declspec(dllexport)
 #else
@@ -20,8 +21,32 @@ static uint32_t clock_ms, cw_start_ms;
 static unsigned starts, leaves, writes;
 void Host_StoreCancel(void);
 static uint32_t observed_store_generation;
+static L4S_EphCache eph;
+static uint8_t nor[2*L4S_EPH_SECTOR];
+static bool nor_initialized;
+static void eph_read(uint32_t a,void *p,unsigned n){memcpy(p,nor+a-L4S_EPH_A,n);}
+static bool eph_erase(uint32_t a){memset(nor+a-L4S_EPH_A,255,L4S_EPH_SECTOR);return true;}
+static bool eph_program(uint32_t a,const void *p,unsigned n){
+    const uint8_t *b=p;uint8_t *d=nor+a-L4S_EPH_A;
+    if(a%256+n>256)return false;
+    for(unsigned j=0;j<n;j++)if((d[j]&b[j])!=b[j])return false;
+    for(unsigned j=0;j<n;j++)d[j]&=b[j];
+    return true;
+}
+static const L4S_EphOps eph_ops={eph_read,eph_erase,eph_program,L4S_CrcContinue};
+static uint8_t eph_call(uint8_t action,const uint8_t *p,size_t n){
+    L4S_EphCall q={.cache=&eph,.state=&state,.ops=&eph_ops,.data=p,.now=clock_ms,
+        .length=n,.action=action,.result=L4S_NOT_READY,.allow_begin=!tx&&!state.local_tracking&&!state.store_busy};
+    eph_dispatch(&q);return q.result;
+}
+static uint8_t eph_command_host(const uint8_t *p,size_t n){
+    uint8_t result=eph_call(EPH_COMMAND,p,n);
+    state.store_busy=eph.uploading||eph.committing;
+    if(state.store_busy)state.pair_ready=false;
+    return result;
+}
 static bool enter(void) { return !tx && !L4S_StoreBusy(L4S_GetStore()); }
-static void leave(void) { Host_StoreCancel();leaves++; }
+static void leave(void) { Host_StoreCancel();eph.uploading=false;leaves++; }
 static bool validate(const L4S_Pair *p) {
     return p->rx_hz>=18000000u && p->rx_hz<=1300000000u &&
         (!p->tx_enabled || (p->tx_hz>=144000000u && p->tx_hz<=148000000u) ||
@@ -83,13 +108,13 @@ static uint8_t macro_command(const uint8_t *p,size_t n){
 }
 static const L4S_Ops ops={enter,leave,validate,apply,mode,tone,ptt,stop,cw,
                          tx_state,cw_active,cw_failed,cw_progress,can_retune,profile,store_command,store_reply,
-                         apply_settings,macro_command,Host_MacrosReply,NULL};
+                         apply_settings,macro_command,Host_MacrosReply,eph_command_host};
 void Host_StoreEnsure(void);
-EXPORT void Host_Reset(void) { Host_StoreEnsure();tx=progress=0;active=denied=false;starts=leaves=writes=0;clock_ms=0;key_latch=false;memset(&menu,0,sizeof(menu));L4S_Init(&state,&ops);observed_store_generation=L4S_GetStore()->generation; }
+EXPORT void Host_Reset(void) { Host_StoreEnsure();if(!nor_initialized){memset(nor,255,sizeof(nor));nor_initialized=true;}memset(&eph,0,sizeof(eph));tx=progress=0;active=denied=false;starts=leaves=writes=0;clock_ms=0;key_latch=false;memset(&menu,0,sizeof(menu));L4S_Init(&state,&ops);observed_store_generation=L4S_GetStore()->generation; }
 EXPORT void Host_Tick(uint32_t now) {
     clock_ms=now;
     L4S_Tick(&state,now);
-    Host_StoreTick(now);Host_MacrosTick(now,state.session);state.store_busy=L4S_StoreBusy(L4S_GetStore())||L4S_MacrosBusy(L4S_GetMacros());
+    Host_StoreTick(now);Host_MacrosTick(now,state.session);state.store_busy=eph.uploading||eph.committing||L4S_StoreBusy(L4S_GetStore())||L4S_MacrosBusy(L4S_GetMacros());
     if(L4S_GetStore()->generation!=observed_store_generation) {
         observed_store_generation=L4S_GetStore()->generation;state.pair_ready=false;
         if(state.profile_selected) {
@@ -99,6 +124,12 @@ EXPORT void Host_Tick(uint32_t now) {
                 state.settings=state.saved_settings=current;state.saved_settings_valid=found;state.user_modified=true;state.profile_generation++;
                 if(!found){state.applied.tx_enabled=false;state.mode_ready=false;}
             }
+        }
+    }
+    if(state.local_tracking){
+        uint8_t result=eph_call(EPH_SAMPLE,NULL,0);
+        if(result!=L4S_APPLIED || state.pass_phase!=2 || !state.context_valid || state.elevation_tenths<0){
+            state.pair_ready=false;if(state.tx_window_open)L4S_StopTx(&state,L4S_CANCELLED);
         }
     }
     /* Mock elapsed CW progress, not a timing or RF simulation. */
@@ -135,3 +166,19 @@ EXPORT void Host_ArmNext(uint8_t choice) { state.settings.arm_tone=choice;state.
 EXPORT size_t Host_Encode(const uint8_t *body,size_t n,uint8_t *out) { return L4S_EncodeFrame(body,n,out); }
 
 EXPORT void Host_TrackingView(unsigned page) { state.tracking_view=page%3; }
+
+EXPORT void Host_EphClear(void){memset(nor,255,sizeof(nor));memset(&eph,0,sizeof(eph));}
+EXPORT uint8_t Host_EphStart(uint32_t now){
+    clock_ms=now;
+    if(eph_call(EPH_LOAD,NULL,0)!=L4S_APPLIED || !L4S_StartLocal(&state,now))return L4S_NOT_READY;
+    state.settings.rx_base_hz=eph.header.rx_base;state.settings.tx_base_hz=eph.header.tx_base;
+    state.settings.rx_correction_hz=eph.header.rx_corr;state.settings.tx_correction_hz=eph.header.tx_corr;
+    state.rx_mode=eph.header.rx_mode;state.tx_mode=eph.header.tx_mode;state.step_hz=eph.header.step_hz;state.mode_ready=true;
+    return eph_call(EPH_SAMPLE,NULL,0);
+}
+EXPORT uint32_t Host_EphField(unsigned field){
+    switch(field){case 0:return state.local_tracking;case 1:return state.pass_phase;
+    case 2:return state.azimuth_tenths;case 3:return state.applied.rx_hz;case 4:return state.applied.tx_hz;
+    case 5:return state.pair_ready;case 6:return state.tx_window_open;case 7:return eph.header.generation;
+    default:return state.pass_seconds;}
+}

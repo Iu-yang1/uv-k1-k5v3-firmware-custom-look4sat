@@ -32,7 +32,9 @@ class EphemerisTest(unittest.TestCase):
         self.assertEqual(0,self.send(OPEN)[5])
     def send(self,cmd,data=b''):
         result=self.fw.request(body(cmd,self.seq,self.session,data),self.now)
-        self.seq+=1;return result
+        self.seq+=1
+        if self.lib.Host_EphCut():raise InterruptedError('simulated torn NOR operation')
+        return result
     def status(self):
         r=self.send(EPH,b'\0');self.assertEqual(0,r[5]);self.assertEqual(30,len(r));return r[12:]
     def clock(self,ms=0):
@@ -112,6 +114,33 @@ class EphemerisTest(unittest.TestCase):
     def test_foreign_slots_are_not_erased(self):
         self.lib.Host_EphForeign(0)
         self.assertEqual(4,self.begin(package()))
+    def test_foreign_ownership_sector_blocks_claim(self):
+        self.lib.Host_EphForeign(2)
+        self.assertEqual(4,self.begin(package()))
+
+    def test_torn_nor_operations_recover_old_or_new_and_allow_retry(self):
+        # Claim, 16 sector erases, N page fragments, final commit marker.
+        for previous in (1,2):
+            candidate=package(previous+1,437000000)
+            count=16+(len(candidate)+63)//64+1+(previous==1)
+            for operation in range(1,count+1):
+                for length in (1,0xffffffff):
+                    with self.subTest(previous=previous,operation=operation,length=length):
+                        self.lib.Host_Reset();self.lib.Host_EphClear()
+                        self.session+=1;self.seq=1;self.now=100
+                        self.assertEqual(0,self.send(OPEN)[5])
+                        self.upload()
+                        if previous==2:self.upload(package(2),gen=1)
+                        self.lib.Host_EphFault(operation,length)
+                        with self.assertRaises(InterruptedError):
+                            self.upload(candidate,gen=previous)
+                        self.lib.Host_Reset();self.session+=1;self.seq=1
+                        self.assertEqual(0,self.send(OPEN)[5])
+                        generation=struct.unpack_from('<I',self.status(),4)[0]
+                        self.assertIn(generation,(previous,previous+1))
+                        self.upload(package(generation+1),gen=generation)
+                        self.assertEqual(generation+1,self.field(7))
+
     def test_millisecond_wrap_and_independent_session(self):
         self.upload();self.lib.Host_Reset();self.now=0xfffffff0
         self.assertEqual(0,self.send(OPEN)[5]);self.clock();self.start()

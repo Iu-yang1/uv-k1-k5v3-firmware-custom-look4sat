@@ -20,7 +20,7 @@ IMAGE=uvk1-uvk5v3
 RELEASE_PRESETS=(Fusion Service Transfer FieldOps Labs Max L4S L4S8K)
 FLASH_LIMIT=$((118 * 1024))
 RAM_LIMIT=$((16 * 1024))
-ASSETS_LIMIT=$((16 * 1024))   # firmware asset zone of a slot (MB_ASSET_SLOT_SIZE)
+ASSETS_LIMIT=$((24 * 1024))   # logical pack capacity (MB_ASSET_CAPACITY)
 
 PRESET=${1:-Fusion}
 shift || true  # remove preset from arguments if present

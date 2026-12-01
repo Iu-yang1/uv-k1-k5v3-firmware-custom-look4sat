@@ -24,21 +24,31 @@ static unsigned starts, leaves, writes;
 void Host_StoreCancel(void);
 static uint32_t observed_store_generation;
 static L4S_EphCache eph;
-static uint8_t nor[2*L4S_EPH_BANK_SIZE];
+static uint8_t nor[4096+2*L4S_EPH_BANK_SIZE];
+static unsigned fault_after,fault_bytes,fault_count;
+static bool fault_cut;
+static unsigned write_length(unsigned n) {
+    if(fault_after && ++fault_count==fault_after){
+        fault_cut=true;
+        return fault_bytes<n?fault_bytes:n;
+    }
+    return n;
+}
 static bool nor_initialized;
 static bool eph_read(uint32_t a,void *p,unsigned n){
-    if(a<L4S_EPH_BANK_A||a-L4S_EPH_BANK_A>sizeof(nor)||n>sizeof(nor)-(a-L4S_EPH_BANK_A))return false;
-    memcpy(p,nor+a-L4S_EPH_BANK_A,n);return true;
+    if(a<L4S_EPH_META||a-L4S_EPH_META>sizeof(nor)||n>sizeof(nor)-(a-L4S_EPH_META))return false;
+    memcpy(p,nor+a-L4S_EPH_META,n);return true;
 }
 static bool eph_erase(uint32_t a){
     if(a<L4S_EPH_BANK_A||a>=L4S_EPH_BANK_B+L4S_EPH_BANK_SIZE||a%4096)return false;
-    memset(nor+a-L4S_EPH_BANK_A,255,4096);return true;
+    memset(nor+a-L4S_EPH_META,255,write_length(4096));return true;
 }
 static bool eph_program(uint32_t a,const void *p,unsigned n){
-    if(a<L4S_EPH_BANK_A||a>=L4S_EPH_BANK_B+L4S_EPH_BANK_SIZE||n>L4S_EPH_BANK_B+L4S_EPH_BANK_SIZE-a||a%256+n>256)return false;
-    const uint8_t *b=p;uint8_t *d=nor+a-L4S_EPH_BANK_A;
+    if(a<L4S_EPH_META||a>=L4S_EPH_BANK_B+L4S_EPH_BANK_SIZE||n>L4S_EPH_BANK_B+L4S_EPH_BANK_SIZE-a||a%256+n>256)return false;
+    const uint8_t *b=p;uint8_t *d=nor+a-L4S_EPH_META;
     for(unsigned j=0;j<n;j++)if((d[j]&b[j])!=b[j])return false;
-    for(unsigned j=0;j<n;j++)d[j]&=b[j];
+    unsigned actual=write_length(n);
+    for(unsigned j=0;j<actual;j++)d[j]&=b[j];
     return true;
 }
 static bool eph_nor_busy(void){return false;}
@@ -127,7 +137,7 @@ static const L4S_Ops ops={enter,leave,validate,apply,mode,tone,ptt,stop,cw,
                          apply_settings,macro_command,Host_MacrosReply,eph_command_host,eph_reply_host};
 void Host_DisplayFont(uint8_t);
 void Host_StoreEnsure(void);
-EXPORT void Host_Reset(void) { Host_DisplayFont(0);Host_StoreEnsure();if(!nor_initialized){memset(nor,255,sizeof(nor));nor_initialized=true;}memset(&eph,0,sizeof(eph));tx=progress=0;active=denied=false;starts=leaves=writes=0;clock_ms=0;key_latch=false;memset(&menu,0,sizeof(menu));L4S_Init(&state,&ops);observed_store_generation=L4S_GetStore()->generation; }
+EXPORT void Host_Reset(void) { fault_after=fault_count=0;fault_cut=false;Host_DisplayFont(0);Host_StoreEnsure();if(!nor_initialized){memset(nor,255,sizeof(nor));nor_initialized=true;}memset(&eph,0,sizeof(eph));tx=progress=0;active=denied=false;starts=leaves=writes=0;clock_ms=0;key_latch=false;memset(&menu,0,sizeof(menu));L4S_Init(&state,&ops);observed_store_generation=L4S_GetStore()->generation; }
 EXPORT void Host_Tick(uint32_t now) {
     clock_ms=now;
     L4S_Tick(&state,now);
@@ -189,7 +199,9 @@ EXPORT void Host_TrackingView(unsigned page) { state.tracking_view=page%3; }
 EXPORT unsigned Host_EphInitialized(void){return eph.initialized;}
 EXPORT uint64_t Host_EphUtc(uint32_t now){uint64_t utc=0;L4S_EphClockRead(&eph.clock,now,&utc);return utc;}
 EXPORT void Host_EphClear(void){memset(nor,255,sizeof(nor));memset(&eph,0,sizeof(eph));}
-EXPORT void Host_EphForeign(unsigned bank){if(bank<2)nor[bank*L4S_EPH_BANK_SIZE+8192]=0;}
+EXPORT void Host_EphForeign(unsigned bank){if(bank<2)nor[4096+bank*L4S_EPH_BANK_SIZE+8192]=0;else nor[100]=0;}
+EXPORT void Host_EphFault(unsigned operation,unsigned bytes){fault_after=operation;fault_bytes=bytes;fault_count=0;fault_cut=false;}
+EXPORT unsigned Host_EphCut(void){return fault_cut;}
 EXPORT uint8_t Host_EphSelect(int direction){
     L4S_EphCall q={.cache=&eph,.state=&state,.ops=&eph_ops,.now=clock_ms,.action=EPH_SELECT,.direction=direction,.result=L4S_NOT_READY};
     eph_tracking(&q);return q.result;

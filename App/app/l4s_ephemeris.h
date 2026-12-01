@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define L4S_EPH_META 0x1A9000u
 #define L4S_EPH_BANK_A 0x1AA000u
 #define L4S_EPH_BANK_B 0x1BA000u
 #define L4S_EPH_BANK_SIZE 0x10000u

@@ -38,8 +38,33 @@ bool L4S_EphStoreBusy(const L4S_EphStore *s)
     return s->pending || (s->phase >= EPH_ERASE && s->phase <= EPH_COMMIT);
 }
 
-/* Erase only erased space or a previous L4E2 bank. Erase header last so
- * interrupted replacement of an owned bank stays recognizable. */
+/* A separate, never-erased ownership sector makes even a torn bank-header
+ * erase/program recoverable. Claim a bank only after checking its prior data.
+ * NOR can finish a partially programmed ownership token (only 1->0 bits). */
+static const uint8_t owner_tags[2][16]={
+    {'L','4','E','2','-','O','W','N','-','A',0xc3,0x3c,0x5a,0xa5,0x96,0x69},
+    {'L','4','E','2','-','O','W','N','-','B',0xc3,0x3c,0x5a,0xa5,0x96,0x69}
+};
+static unsigned owner_index(uint32_t base){return base==L4S_EPH_BANK_B;}
+/* -1 = foreign data, 0 = blank/partially programmed, 1 = owned. */
+static int ownership(const L4S_EphStore *s,uint32_t base)
+{
+    uint8_t buf[64];unsigned index=owner_index(base);int complete=1;
+    for(unsigned off=0;off<4096;off+=sizeof(buf)){
+        if(!s->ops->read(L4S_EPH_META+off,buf,sizeof(buf)))return -1;
+        for(unsigned i=0;i<sizeof(buf);i++){
+            unsigned pos=off+i;
+            if(pos<32){
+                uint8_t expected=owner_tags[pos/16][pos%16];
+                if((buf[i]&expected)!=expected)return -1;
+                if(pos/16==index&&buf[i]!=expected)complete=0;
+            }else if(buf[i]!=0xff)return -1;
+        }
+    }
+    return complete;
+}
+
+/* Before claiming, preserve any data which is not an L4E2 bank. */
 static bool bank_owned(const L4S_EphStore *s, uint32_t base)
 {
     uint8_t data[64];
@@ -58,11 +83,12 @@ bool L4S_EphStoreBegin(L4S_EphStore *s, uint32_t transaction, uint32_t size, uin
     if (!transaction || size < L4S_EPH_BANK_HEADER + L4S_EPH_PASS_HEADER + 12 || size > L4S_EPH_BANK_SIZE ||
         expected != s->bank.generation || L4S_EphStoreBusy(s) || s->ops->busy()) return false;
     s->destination = s->active == L4S_EPH_BANK_A ? L4S_EPH_BANK_B : L4S_EPH_BANK_A;
-    if (!bank_owned(s, s->destination)) return false;
+    int owned=ownership(s,s->destination);
+    if(owned<0 || (!owned&&!bank_owned(s,s->destination)))return false;
     s->transaction = transaction;
     s->size = size;
     s->offset = 0;
-    s->erased = 4096;
+    s->erased = owned?4096:0;
     s->cancel = false;
     s->phase = EPH_ERASE;
     return true;
@@ -115,6 +141,9 @@ void L4S_EphStoreTick(L4S_EphStore *s, uint32_t now)
         }
         s->pending = false;
         if (s->phase == EPH_FAILED) return;
+        if(s->phase==EPH_ERASE && s->pending_size && ownership(s,s->destination)!=1){
+            s->phase=EPH_FAILED;return;
+        }
         if (s->phase == EPH_UPLOAD) {
             uint8_t readback[64];
             if (!s->ops->read(s->destination + s->offset, readback, s->pending_size) ||
@@ -132,6 +161,15 @@ void L4S_EphStoreTick(L4S_EphStore *s, uint32_t now)
     }
     Reader reader = {s->ops, s->destination};
     if (s->phase == EPH_ERASE) {
+        if(!s->erased){
+            unsigned index=owner_index(s->destination);
+            if(!s->ops->program(L4S_EPH_META+index*16,owner_tags[index],16)){
+                s->phase=EPH_FAILED;return;
+            }
+            s->erased=4096;
+            pending(s,16,now);
+            return;
+        }
         if (s->erased > L4S_EPH_BANK_SIZE) { s->phase = EPH_UPLOAD; return; }
         const uint32_t offset = s->erased == L4S_EPH_BANK_SIZE ? 0 : s->erased;
         if (!s->ops->erase(s->destination + offset)) { s->phase = EPH_FAILED; return; }

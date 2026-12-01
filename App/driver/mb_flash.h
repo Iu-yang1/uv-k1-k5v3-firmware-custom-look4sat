@@ -190,7 +190,7 @@ uint8_t MB_AssetWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32
 /*   0x101000  multiboot state B (4 KiB marker)        ] redundant            */
 /*   0x102000  81 overlay apps (648 KiB)                                          */
 /*   0x1A4000  extra asset sectors (5 x 4 KiB)                              */
-/*   0x1A9000  reserved (4 KiB)                                             */
+/*   0x1A9000  L4E2 ownership tokens (4 KiB)                                             */
 /*   0x1AA000  L4E2 bank A (64 KiB)                                         */
 /*   0x1BA000  L4E2 bank B (64 KiB)                                         */
 /*   0x1CA000  firmware assets, 16 KiB per firmware slot (5 x 16 KiB)         */

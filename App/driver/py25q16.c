@@ -639,7 +639,7 @@ static void PageProgram(uint32_t Addr, const uint8_t *Buf, uint32_t Size, uint8_
 bool PY25Q16_ProfileBusy(void) {return (ReadStatusReg(0)&1)!=0;}
 static bool profile_range(uint32_t a,unsigned n){
     return (a>=0x012000u&&a<=0x018000u&&n<=0x018000u-a) ||
-           (a>=0x1AA000u&&a<=0x1CA000u&&n<=0x1CA000u-a);
+           (a>=0x1A9000u&&a<=0x1CA000u&&n<=0x1CA000u-a);
 }
 bool PY25Q16_ProfileEraseStart(uint32_t address) {
     if((!profile_range(address,4096)||address%4096) || PY25Q16_ProfileBusy())return false;

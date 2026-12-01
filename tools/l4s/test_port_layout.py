@@ -147,8 +147,10 @@ class PortLayoutTest(unittest.TestCase):
         self.assertEqual(define(path, "APP_REGION_BASE") + 81 * define(path, "APP_SLOT_STRIDE"),
                          define("App/driver/mb_flash.h", "MB_ASSET_EXT_BASE"))
         ext=define("App/driver/mb_flash.h","MB_ASSET_EXT_BASE")
-        self.assertLessEqual(ext+5*define("App/driver/mb_flash.h","MB_ASSET_EXT_SIZE"),
-                             define("App/app/l4s_ephemeris.h","L4S_EPH_BANK_A"))
+        self.assertEqual(ext+5*define("App/driver/mb_flash.h","MB_ASSET_EXT_SIZE"),
+                         define("App/app/l4s_ephemeris.h","L4S_EPH_META"))
+        self.assertEqual(define("App/app/l4s_ephemeris.h","L4S_EPH_META")+4096,
+                         define("App/app/l4s_ephemeris.h","L4S_EPH_BANK_A"))
         self.assertEqual(define("App/app/l4s_ephemeris.h","L4S_EPH_BANK_B")+65536,
                          define("App/driver/mb_flash.h","MB_ASSET_REGION_BASE"))
         for name in ("Look4Sat", "CWPractice"):

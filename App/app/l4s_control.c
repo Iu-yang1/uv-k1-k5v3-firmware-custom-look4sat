@@ -87,7 +87,10 @@ static struct {
 bool L4S_Active(void) { return L4S_Tracking(&state); }
 const L4S_State *L4S_GetState(void) { return &state; }
 const L4S_MenuState *L4S_GetMenu(void) { return &menu; }
-bool L4S_BlockPhysicalPtt(void) { return L4S_Active() || release_latch || L4S_StoreBusy(&store) || L4S_MacrosBusy(&macros) || eph_busy(&eph); }
+static __attribute__((noinline)) bool transaction_busy(void) {
+    return eph_busy(&eph)||L4S_StoreBusy(&store)||L4S_MacrosBusy(&macros);
+}
+bool L4S_BlockPhysicalPtt(void) { return L4S_Active() || release_latch || transaction_busy(); }
 const L4S_Store *L4S_GetStore(void) {return &store;}
 const L4S_Macros *L4S_GetMacros(void) {return &macros;}
 void L4S_RecordLinkError(bool crc) {if(crc)state.crc_errors++;else state.length_errors++;}
@@ -120,7 +123,7 @@ static bool enter(void)
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     if (APP_OverlayRunning()) return false;
 #endif
-    if (eph_busy(&eph) || L4S_StoreBusy(&store) || L4S_MacrosBusy(&macros) || PY25Q16_ProfileBusy() || tx_state() || gCW_Recording ||
+    if (transaction_busy() || PY25Q16_ProfileBusy() || tx_state() || gCW_Recording ||
         (gScreenToDisplay != DISPLAY_MAIN && gScreenToDisplay != DISPLAY_L4S) ||
         SCANNER_IsScanning() || gCssBackgroundScan || gRequestSaveSettings || gRequestSaveVFO ||
         (gEeprom.CW_KEY_INPUT & CW_KEY_FLAG_USB_PORT) || GPIO_IsPttPressed() || release_latch ||
@@ -383,7 +386,7 @@ static uint8_t store_command(const uint8_t *p,size_t n) {
     bool allowed=!eph_busy(&eph) && !state.tx_window_open && can_retune() && !GPIO_IsPttPressed() && !menu.open && !L4S_MacrosBusy(&macros);
     uint8_t result=L4S_StoreCommand(&store,p,n,allowed,&state.correction_step_hz);
     if(result==L4S_ACCEPTED){state.pair_ready=false;completion_handled=false;}
-    state.store_busy=eph_busy(&eph)||L4S_StoreBusy(&store)||L4S_MacrosBusy(&macros);return result;
+    state.store_busy=transaction_busy();return result;
 }
 static size_t store_reply(const uint8_t *p,uint8_t *out) {
     size_t n=L4S_StoreReply(&store,p,state.correction_step_hz,out);
@@ -393,7 +396,7 @@ static size_t store_reply(const uint8_t *p,uint8_t *out) {
 static uint8_t macro_command(const uint8_t *p,size_t n) {
     bool allowed=!eph_busy(&eph)&&!L4S_StoreBusy(&store)&&!state.tx_window_open&&!state.owner&&!tx_state()&&!menu.open&&can_retune();
     uint8_t result=L4S_MacrosCommand(&macros,p,n,state.session,allowed);
-    state.store_busy=eph_busy(&eph)||L4S_StoreBusy(&store)||L4S_MacrosBusy(&macros);if(result==1)state.pair_ready=false;
+    state.store_busy=transaction_busy();if(result==1)state.pair_ready=false;
     return result;
 }
 static size_t macro_reply(const uint8_t *p,size_t n,uint8_t *out){return L4S_MacrosReply(&macros,p,n,out);}
@@ -424,7 +427,7 @@ static uint8_t ephemeris_command(const uint8_t *p,size_t n)
     if(n==1&&p[0]==0&&eph.initialized)return L4S_APPLIED;
     const uint8_t result=eph_call(EPH_COMMAND,p,n,0);
     if(eph_busy(&eph))state.pair_ready=false;
-    state.store_busy=eph_busy(&eph)||L4S_StoreBusy(&store)||L4S_MacrosBusy(&macros);
+    state.store_busy=transaction_busy();
     return result;
 }
 static size_t ephemeris_reply(uint8_t *p){
@@ -445,13 +448,14 @@ static void start_ephemeris(void)
     const L4S_EphPass *h=&eph.pass;
     uint8_t identity[48];memcpy(identity,h->profile_key,16);memcpy(identity+16,h->profile_key,16);memcpy(identity+32,h->name,16);
     const uint8_t rx=h->rx_mode==L4S_CW_MODE&&h->tx_mode==L4S_CW_MODE?L4S_USB:h->rx_mode;
+    const uint8_t tx_tone=L4S_CtcssChoice(h->tx_tone),rx_tone=L4S_CtcssChoice(h->rx_tone);
     if(select_profile(0,identity)!=L4S_APPLIED||!set_mode(rx,h->tx_mode,h->narrow)||
-       (h->tx_tone&&!L4S_CtcssChoice(h->tx_tone))||(h->rx_tone&&!L4S_CtcssChoice(h->rx_tone))){
+       (h->tx_tone&&!tx_tone)||(h->rx_tone&&!rx_tone)){
         L4S_Abort(&state,L4S_NOT_READY);return;
     }
     state.settings.rx_base_hz=h->rx_base_hz;state.settings.tx_base_hz=h->tx_base_hz;
     state.settings.rx_correction_hz=h->rx_corr;state.settings.tx_correction_hz=h->tx_corr;
-    state.settings.tx_tone=L4S_CtcssChoice(h->tx_tone);state.settings.rx_tone=L4S_CtcssChoice(h->rx_tone);
+    state.settings.tx_tone=tx_tone;state.settings.rx_tone=rx_tone;
     state.rx_mode=rx;state.tx_mode=h->tx_mode;state.narrow=h->narrow;
     state.step_hz=h->step_hz;state.mode_ready=true;state.cached_preview=false;
     apply_tone(&gRxVfo->freq_config_RX,rx==L4S_FM?state.settings.rx_tone:0);
@@ -522,7 +526,7 @@ void L4S_ControlTick(void)
         if(!PY25Q16_ProfileBusy())eph_call(EPH_TICK,NULL,0,0);
         else if(eph.store.pending && (uint32_t)(sample_time-eph.store.started)>3000u)eph.store.phase=EPH_FAILED;
     }
-    state.store_busy=eph_busy(&eph) || L4S_StoreBusy(&store) || L4S_MacrosBusy(&macros) || (store.phase==L4S_STORE_DONE && !completion_handled);
+    state.store_busy=transaction_busy() || (store.phase==L4S_STORE_DONE && !completion_handled);
     if(state.local_tracking && (uint32_t)(millis()-last_eph_tick)>=250u){
         last_eph_tick=millis();
         uint8_t result=eph_call(EPH_SAMPLE,NULL,0,0);

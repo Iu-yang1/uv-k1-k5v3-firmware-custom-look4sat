@@ -879,7 +879,7 @@ uint8_t MB_AssetValidate(uint8_t slot, const uint8_t *build_id, uint32_t payload
 /* An old FAP1 header in the retired 82--84 range means the user must
  * migrate the app before its sector (header or code) can be repurposed.
  * Check before touching any sector of the asset pack. */
-static bool mb_asset_retired_app(uint8_t slot)
+static __attribute__((noinline)) bool mb_asset_retired_app(uint8_t slot)
 {
     uint32_t magic;
     uint32_t header=MB_ASSET_EXT_BASE+((uint32_t)slot/2u)*0x2000u;

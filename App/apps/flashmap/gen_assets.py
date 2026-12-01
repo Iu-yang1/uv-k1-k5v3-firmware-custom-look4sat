@@ -53,7 +53,7 @@ a.table(
         "Sonic 4K interop area",
         "Blank, all bytes FF",
         "L4E2 cached passes, 64 KB",
-        "5 asset sectors + 4 KB reserve",
+        "5 asset sectors + EPH owner",
     ],
 )
 a.table("T_HEADER_STATE", ["EMPTY", "BAD HEADER", "UNNAMED"])

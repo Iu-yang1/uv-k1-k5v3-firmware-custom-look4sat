@@ -162,7 +162,7 @@ static void render_status(const L4S_RenderContext *c)
     unsigned view=hold?0:s->tracking_view;
     if(view){
         if(view==1)polar(c,text);else details(c,text);
-        tiny(o,view==1?"POLAR  6:DEL 7:VFO":"DELTA Hz 5:POL 7:VFO",0,6);
+        tiny(o,s->error?"ERROR - 7:VFO EXIT":view==1?"POLAR  6:DEL 7:VFO":"DELTA Hz 5:POL 7:VFO",0,6);
         o->blit();return;
     }
     bool ready=s->pair_ready||hold;

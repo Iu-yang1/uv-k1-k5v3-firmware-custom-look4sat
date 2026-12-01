@@ -103,7 +103,8 @@ void GUI_DisplaySmallestInverse(const char *text,uint8_t x,uint8_t row,bool stat
 {
     if(x<2||end>=128||row>=7||statusbar){overflow++;return;}
     GUI_DisplaySmallest(text,x,row*8+1,false,fill);
-    for(unsigned i=x-2;i<=end;i++)framebuffer[row][i]^=(i==x-2||i==end)?0x3e:0x7f;
+    const unsigned start=(unsigned)x-2u;
+    for(unsigned i=start;i<=end;i++)framebuffer[row][i]^=(i==start||i==end)?0x3e:0x7f;
 }
 void UI_DrawLineBuffer(uint8_t (*buffer)[128],int16_t x1,int16_t y1,int16_t x2,int16_t y2,bool black)
 {

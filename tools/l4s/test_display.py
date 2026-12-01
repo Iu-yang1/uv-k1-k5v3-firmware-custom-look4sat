@@ -9,6 +9,8 @@ class DisplayTest(unittest.TestCase):
         self.fw=Firmware()
         self.seq=0
         self.send(OPEN)
+        self.fw.lib.Host_Key.argtypes=[ctypes.c_uint,ctypes.c_bool]
+        self.fw.lib.Host_DisplayFont.argtypes=[ctypes.c_uint8]
         self.fw.lib.Host_Render.argtypes=[ctypes.c_void_p]
         self.fw.lib.Host_DisplayText.argtypes=[ctypes.c_uint]
         self.fw.lib.Host_DisplayText.restype=ctypes.c_char_p

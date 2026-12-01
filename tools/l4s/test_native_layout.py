@@ -59,7 +59,7 @@ int main(void){
         for(unsigned i=0;i<lines;i++){
             assert(trace[i].kind==(lines>3?'s':i==0?'c':'l'));
             assert(trace[i].y==y+i*(lines>3?1:2));
-            assert(trace[i].text[0]=='A'+i&&trace[i].text[1]==0);
+            assert(trace[i].text[0]==(char)('A'+i)&&trace[i].text[1]==0);
         }
     }
     return 0;

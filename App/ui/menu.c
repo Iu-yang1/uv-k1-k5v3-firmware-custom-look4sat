@@ -49,6 +49,13 @@
 #include "menu.h"
 #include "ui.h"
 #include "welcome.h"
+#include "menu_value.h"
+#ifdef ENABLE_L4S_RENDER_BANKS
+#include "fw_code.h"
+extern const FW_CodeImage native_menu_value_image;
+#else
+#include "menu_value.inc"
+#endif
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
     #include "driver/mb_flash.h"
     #include "multiboot.h"
@@ -917,6 +924,35 @@ static bool UI_MENU_CopyChoice(unsigned id, int32_t selection, char *out)
     return true;
 }
 
+static const uint8_t menu_format_kind[] = {
+#define MENU_FORMAT(id, kind) [id] = kind,
+#include "menu_value.def"
+#undef MENU_FORMAT
+};
+
+static bool UI_MENU_FormatValue(unsigned id,int32_t value,char *text,
+                                uint8_t *line,uint8_t *min,uint8_t *max)
+{
+    if(id >= ARRAY_SIZE(menu_format_kind) || !menu_format_kind[id])
+        return false;
+    char off[4] = "";
+    if(!value)
+        FW_ASSETS_STRCPY(off,gSubMenu_OFF_ON,0);
+    const MenuValueContext c = {
+        .value=value,.kind=menu_format_kind[id],.text=text,
+        .gauge_line=line,.gauge_min=min,.gauge_max=max,
+        .off=off,.format=snprintf_
+    };
+#ifdef ENABLE_L4S_RENDER_BANKS
+    /* A failed/missing asset pack must not prevent changing a parameter. */
+    if(!FW_CODE_Run(&native_menu_value_image,&c))
+        snprintf(text,64,"%d",value);
+#else
+    menu_value_render(&c);
+#endif
+    return true;
+}
+
 void UI_DisplayMenu(void)
 {
     const unsigned int menu_list_width = 6; // max no. of characters on the menu list (left side)
@@ -1065,13 +1101,10 @@ void UI_DisplayMenu(void)
         uint8_t gaugeMax = 0;
     //#endif
 
-    if (!UI_MENU_CopyChoice(m, gSubMenuSelection, String))
+    if (!UI_MENU_FormatValue(m,gSubMenuSelection,String,&gaugeLine,&gaugeMin,&gaugeMax) &&
+        !UI_MENU_CopyChoice(m, gSubMenuSelection, String))
     switch (m)
     {
-        case MENU_SQL:
-            snprintf(String, sizeof(String), "%d", gSubMenuSelection);
-            break;
-
         case MENU_MIC:
             {   // display the mic gain in actual dB rather than just an index number
                 const uint8_t mic = gMicGain_dB2[gSubMenuSelection];
@@ -1196,40 +1229,6 @@ void UI_DisplayMenu(void)
             #endif
             break;
 
-        case MENU_ABR:
-        case MENU_AUTOLK:
-        case MENU_TOT:
-        {
-            if (m != MENU_TOT && gSubMenuSelection == 0)
-            {
-                FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, 0);
-                break;
-            }
-            if (m == MENU_ABR && gSubMenuSelection >= 61)
-            {
-                memcpy(String, "ON", sizeof("ON"));
-                break;
-            }
-
-            int32_t seconds = gSubMenuSelection * 5;
-            gaugeLine = 4;
-            gaugeMin = 1;
-            gaugeMax = 60;
-            if (m == MENU_AUTOLK)
-            {
-                seconds *= 3;
-                gaugeMax = 40;
-            }
-            else if (m == MENU_TOT)
-            {
-                seconds += 5;
-                gaugeMin = 5;
-                gaugeMax = 179;
-            }
-            snprintf(String, sizeof(String), "%02dm:%02ds", seconds / 60, seconds % 60);
-            break;
-        }
-
         case MENU_ABR_MIN:
         case MENU_ABR_MAX:
             snprintf(String, sizeof(String), "%d", gSubMenuSelection);
@@ -1342,54 +1341,11 @@ void UI_DisplayMenu(void)
             break;
         }
 
-        case MENU_SAVE:
-            if (gSubMenuSelection == 0)
-                FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, 0);
-            else
-                snprintf(String, sizeof(String), "1:%u", gSubMenuSelection);
-            break;
-
-
         #ifdef ENABLE_VOICE
             case MENU_VOICE:
                 FW_ASSETS_STRCPY(String, gSubMenu_VOICE, gSubMenuSelection);
                 break;
         #endif
-
-        case MENU_SC_REV:
-            if(gSubMenuSelection == 0)
-            {
-                memcpy(String, "STOP", sizeof("STOP"));
-            }
-            else if(gSubMenuSelection < 81)
-            {
-                snprintf(String, sizeof(String), "CARRIER\n%02ds:%03dms", ((gSubMenuSelection * 250) / 1000), ((gSubMenuSelection * 250) % 1000));
-                //#if !defined(ENABLE_SPECTRUM) || !defined(ENABLE_FMRADIO)
-                //ST7565_Gauge(5, 1, 80, gSubMenuSelection);
-                gaugeLine = 5;
-                gaugeMin = 1;
-                gaugeMax = 80;
-                //#endif
-            }
-            else
-            {
-                snprintf(String, sizeof(String), "TIMEOUT\n%02dm:%02ds", (((gSubMenuSelection - 80) * 5) / 60), (((gSubMenuSelection - 80) * 5) % 60));
-                //#if !defined(ENABLE_SPECTRUM) || !defined(ENABLE_FMRADIO)
-                //ST7565_Gauge(5, 80, 104, gSubMenuSelection);
-                gaugeLine = 5;
-                gaugeMin = 80;
-                gaugeMax = 104;
-                //#endif
-            }
-            break;
-
-
-        case MENU_RP_STE:
-            if (gSubMenuSelection == 0)
-                FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, 0);
-            else
-                snprintf(String, sizeof(String), "%u*100ms", gSubMenuSelection);
-            break;
 
         case MENU_LIST_CH:
         case MENU_S_LIST:
@@ -1429,16 +1385,7 @@ void UI_DisplayMenu(void)
 
 #ifdef ENABLE_DTMF_CALLING
 
-        case MENU_D_HOLD:
-            snprintf(String, sizeof(String), "%ds", gSubMenuSelection);
-            break;
 #endif
-        case MENU_D_PRE:
-            snprintf(String, sizeof(String), "%d*10ms", gSubMenuSelection);
-            break;
-
-
-
 #ifdef ENABLE_DTMF_CALLING
         case MENU_D_LIST:
             gIsDtmfContactValid = DTMF_GetContact((int)gSubMenuSelection - 1, Contact);
@@ -1640,43 +1587,12 @@ void UI_DisplayMenu(void)
         }
 
 #ifdef ENABLE_CW_MODULATOR
-		case MENU_CW_FREQ:
-			snprintf(String, sizeof(String), "Tone\n%d Hz", 450 + gSubMenuSelection * 50);
-			break;
-
-		case MENU_CW_SIDETONE_LEVEL:
-			if (gSubMenuSelection == 0)
-				memcpy(String, "Tone vol\nOFF", sizeof("Tone vol\nOFF"));
-			else
-				snprintf(String, sizeof(String), "Tone vol\n%u", gSubMenuSelection);
-			break;
-
 		case MENU_CW_KEYER_MODE:
 			snprintf(String, sizeof(String), "%s", gSubMenu_CW_KEYER_MODE[gSubMenuSelection]);
 			break;
 
-		case MENU_CW_KEY_WPM:
-			snprintf(String, sizeof(String), "%d WPM", gSubMenuSelection);
-			break;
-
 		case MENU_CW_KEY_INPUT:
 			snprintf(String, sizeof(String), "%s", gSubMenu_CW_KEY_INPUT[gSubMenuSelection]);
-			break;
-
-		case MENU_CW_BKIN:
-			snprintf(String, sizeof(String), "Break-In\n%s", gSubMenuSelection ? "ON" : "OFF");
-			break;
-
-		case MENU_CW_HANG:
-			snprintf(String, sizeof(String), "Hang\n%d ms", gSubMenuSelection * 10);
-			break;
-
-		case MENU_CW_MSG_REPEAT:
-			snprintf(String, sizeof(String), "%d s", gSubMenuSelection);
-			break;
-
-		case MENU_CW_ROGER_DITS:
-			snprintf(String, sizeof(String), "Dah\n%d dits", gSubMenuSelection);
 			break;
 
 		case MENU_CW_MSG1:
@@ -1726,22 +1642,6 @@ void UI_DisplayMenu(void)
 
 #endif
 #ifdef ENABLE_FEAT_F4HWN_SLEEP
-        case MENU_SET_OFF:
-            if(gSubMenuSelection == 0)
-            {
-                FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, 0);
-            }
-            else if(gSubMenuSelection < 121)
-            {
-                snprintf(String, sizeof(String), "%dh:%02dm", (gSubMenuSelection / 60), (gSubMenuSelection % 60));
-                //#if !defined(ENABLE_SPECTRUM) || !defined(ENABLE_FMRADIO)
-                //ST7565_Gauge(4, 1, 120, gSubMenuSelection);
-                gaugeLine = 4;
-                gaugeMin = 1;
-                gaugeMax = 120;
-                //#endif
-            }
-            break;
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN

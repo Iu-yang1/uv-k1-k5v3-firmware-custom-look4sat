@@ -25,4 +25,7 @@ bool APP_BankDescriptor(const AppBankPackage *package,uint8_t index,AppBankDescr
 /* Raw or LZ4 block. Caller verifies descriptor CRC before entry. */
 bool APP_BankLoad(const AppBankPackage *package,uint8_t index,uint8_t *dst,
                   AppBankDescriptor *out);
+/* Decode a firmware-bound image using the same streaming codec. */
+bool APP_BankUnpack(const AppBankPackage *package,const AppBankDescriptor *descriptor,
+                    uint8_t *dst);
 #endif

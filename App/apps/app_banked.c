@@ -87,10 +87,16 @@ static bool lz4_decode(const AppBankPackage *p,const AppBankDescriptor *d,uint8_
     }
     return s.offset==s.end && s.cursor==s.valid;
 }
+bool APP_BankUnpack(const AppBankPackage *p,const AppBankDescriptor *d,uint8_t *dst)
+{
+    if(!d->packed || d->packed>d->raw || d->raw<2 || d->raw>p->execution_max ||
+       d->offset>p->size || d->packed>p->size-d->offset)return false;
+    if(d->packed==d->raw)return p->read(p->ctx,d->offset,dst,d->raw);
+    return lz4_decode(p,d,dst);
+}
 bool APP_BankLoad(const AppBankPackage *p,uint8_t index,uint8_t *dst,AppBankDescriptor *d)
 {
     if(!APP_BankDescriptor(p,index,d))return false;
     memset(dst,0,p->execution_max);
-    if(d->packed==d->raw)return p->read(p->ctx,d->offset,dst,d->raw);
-    return lz4_decode(p,d,dst);
+    return APP_BankUnpack(p,d,dst);
 }

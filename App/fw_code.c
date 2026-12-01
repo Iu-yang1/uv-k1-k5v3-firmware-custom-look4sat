@@ -2,9 +2,16 @@
 #include "fw_code.h"
 #include "fw_assets.h"
 #include "apps/app_overlay.h"
+#include "apps/app_banked.h"
 #include "driver/mb_flash.h"
 #include "driver/py25q16.h"
 #include "py32f0xx.h"
+
+static bool read_code(void *ctx,uint16_t offset,void *dst,uint16_t length)
+{
+    FW_ASSETS_Read((const uint8_t *)ctx+offset,dst,length);
+    return true;
+}
 
 bool FW_CODE_Run(const FW_CodeImage *image, const void *context)
 {
@@ -17,7 +24,14 @@ bool FW_CODE_Run(const FW_CodeImage *image, const void *context)
      * from a concurrent Store/Macro flash transaction. No write is pending
      * in the cache; invalidate both before and after borrowing its SRAM. */
     PY25Q16_InvalidateCache();
-    FW_ASSETS_Read(image->bytes, workspace, image->size);
+    if(image->packed==image->size) {
+        FW_ASSETS_Read(image->bytes,workspace,image->size);
+    } else {
+        const AppBankPackage p={read_code,(void *)image->bytes,image->packed,image->size,1};
+        const AppBankDescriptor d={0,image->packed,image->size,0,image->crc};
+        if(!APP_BankUnpack(&p,&d,workspace))
+            return false;
+    }
     if (MB_Crc32Bytes(workspace, image->size) != image->crc)
         return false;
     __DSB();

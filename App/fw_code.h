@@ -13,7 +13,8 @@
 typedef struct {
     const uint8_t *bytes;
     uint32_t crc;
-    uint16_t size;
+    uint16_t size;   /* decoded length */
+    uint16_t packed; /* equal to size for direct DMA reads */
 } FW_CodeImage;
 bool FW_CODE_Run(const FW_CodeImage *image, const void *context);
 #endif

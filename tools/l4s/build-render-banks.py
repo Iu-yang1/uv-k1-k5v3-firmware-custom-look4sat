@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Build the three independently linked cold render banks and emit asset arrays."""
+"""Build independent render/format banks and emit asset arrays."""
 import argparse
 import subprocess
+import sys
 import zlib
 from pathlib import Path
 
-NAMES = ("status", "menu", "storage")
+NAMES = ("status", "menu", "storage", "native_menu_value")
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "App/apps"))
+from pack_banked_app import lz4_block
 
 
 def main():
@@ -30,7 +33,7 @@ def main():
                         "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
                         "-nostdlib", "-I", str(args.root / "App"),
                         f"-DL4S_RENDER_PAGE={page}",
-                        str(args.root / "App/ui/l4s_render_bank.c"),
+                        str(args.root / ("App/ui/menu_value_bank.c" if name == "native_menu_value" else "App/ui/l4s_render_bank.c")),
                         "-Wl,-T," + str(args.root / "App/ui/l4s_render_bank.ld"),
                         "-Wl,--gc-sections", "-Wl,--build-id=none",
                         "-Wl,--no-warn-rwx-segment", "-lgcc", "-o", str(elf)], check=True)
@@ -39,13 +42,17 @@ def main():
         if not 2 <= len(payload) <= 4096:
             raise ValueError(f"{name}: invalid bank size {len(payload)}")
         symbol = "l4s_render_" + name
+        # Keep the frequently refreshed status display as one direct DMA read.
+        packed = lz4_block(payload) if name != "status" else payload
+        stored = packed if len(packed) < len(payload) else payload
         generated.append(f"static const uint8_t {symbol}[] FW_ASSET = {{")
-        for offset in range(0, len(payload), 16):
-            generated.append("    " + ", ".join(f"0x{b:02x}" for b in payload[offset:offset+16]) + ",")
+        for offset in range(0, len(stored), 16):
+            generated.append("    " + ", ".join(f"0x{b:02x}" for b in stored[offset:offset+16]) + ",")
         generated.append("};")
-        entries.append(f"    {{ {symbol}, 0x{zlib.crc32(payload):08x}u, sizeof({symbol}) }},")
-        print(f"L4S render bank {name}: {len(payload)} bytes")
-    generated.extend(["const FW_CodeImage l4s_render_images[L4S_RENDER_COUNT] = {", *entries, "};"])
+        entries.append(f"    {{ {symbol}, 0x{zlib.crc32(payload):08x}u, {len(payload)}, sizeof({symbol}) }},")
+        print(f"L4S render bank {name}: {len(payload)} bytes, stored {len(stored)} bytes")
+    generated.extend(["const FW_CodeImage l4s_render_images[L4S_RENDER_COUNT] = {", *entries[:3], "};",
+                      "const FW_CodeImage native_menu_value_image = " + entries[3].strip().rstrip(",") + ";"])
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text("\n".join(generated) + "\n", encoding="utf-8")
 

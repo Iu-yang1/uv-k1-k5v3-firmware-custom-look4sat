@@ -38,11 +38,12 @@ class ReceiveAudioTest(unittest.TestCase):
 #define BK4819_AF_FM 1
 #define BK4819_AF_BASEBAND2 2
 #define BK4819_REG_3D 0x3d
+#define BK4819_REG_28 0x28
 #define FUNCTION_MONITOR 3
 #define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
 typedef unsigned BK4819_AF_Type_t;
 typedef unsigned ModulationMode_t;
-typedef struct { unsigned Modulation; } VFO_Info_t;
+typedef struct { unsigned Modulation, Compander; } VFO_Info_t;
 static VFO_Info_t vfo, *gRxVfo=&vfo, *gTxVfo=&vfo;
 static struct { unsigned SQUELCH_LEVEL,CW_TONE_FREQUENCY; } gEeprom;
 static bool gMonitor,gCW_CrossMode,s_rit_on,s_xit_on;
@@ -54,6 +55,7 @@ static int gCW_State;
 static bool gFlagEndTransmission;
 static bool can_retune(void) {return !tx_busy;}
 static unsigned regs[256],listen_calls,gSetting_set_audio_fm,gSetting_set_audio_am;
+static bool gSetting_set_rxg;
 static const unsigned afDacGainRegSpec=0x48,afcDisableRegSpec=0x73;
 static void BK4819_WriteRegister(unsigned r,unsigned v) {regs[r]=v;}
 static unsigned BK4819_ReadRegister(unsigned r) {return regs[r];}
@@ -70,6 +72,7 @@ static bool LocalOffsetAllowed(void) {return false;}
         harness += '\n#ifdef ENABLE_FEAT_F4HWN_AUDIO\n'
         harness += '\n'.join(function(radio, 'static void '+name+'(') for name in profiles)
         harness += '\n#endif\n'+function(radio, 'static void AUDIO_ApplyCWProfile(')
+        harness += '\n'+function(radio, 'bool RADIO_IsRxCompanderOn(')
         harness += '\n'+function(radio, 'void RADIO_SetModulation(')
         harness += '\n'+function(control, 'bool L4S_ReceiveMonitor(')
         harness += '\n'+function(control, 'static void setup_receive(void)\n')
@@ -101,6 +104,7 @@ unsigned monitoring(void) {return gMonitor;}
 unsigned listening(void) {return listen_calls;}
 unsigned sql(void) {return gEeprom.SQUELCH_LEVEL;}
 void audio_profile(unsigned fm,unsigned am) {gSetting_set_audio_fm=fm;gSetting_set_audio_am=am;}
+void rx_gate(unsigned enable,unsigned compander) {gSetting_set_rxg=enable;vfo.Compander=compander;regs[0x28]=0xA055;}
 uint32_t tuned(unsigned mode,uint32_t frequency) {
     vfo.Modulation=mode;gEeprom.CW_TONE_FREQUENCY=60;gCW_CrossMode=false;
     return CW_RIT_RxFrequency(&vfo,frequency);
@@ -193,6 +197,17 @@ unsigned editing(void) {return menu.editing;}
         for index, expected in enumerate((0x9009, 0x9009, 0x8846)):
             lib.audio_profile(0, index);lib.select_rx(1, 0)
             self.assertEqual(expected, lib.reg(0x54))
+
+    def test_rx_noise_gate_tracks_setting_and_fm_compander_without_touching_other_bits(self):
+        for enabled, lib in enumerate(self.libs):
+            for mode in range(4):
+                for gate in (0, 1):
+                    for compander in range(4):
+                        lib.rx_gate(gate, compander)
+                        lib.select_rx(mode, 0)
+                        expected = bool(enabled and (gate or (mode == 0 and compander >= 2)))
+                        self.assertEqual(0xA055 | (0x100 if expected else 0), lib.reg(0x28))
+            lib.rx_gate(0, 0)
 
     def test_switching_cw_usb_applies_bfo_once_without_changing_the_base(self):
         for lib in self.libs:

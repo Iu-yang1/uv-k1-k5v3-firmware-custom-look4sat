@@ -17,8 +17,15 @@ a = Assets("CWMEMEDIT")
 # app_config_proxy_t: magic, padded target name, target asset offset/length,
 # reserved byte, then the marker expected at the target offset. The user
 # block starts CW Mem's assets.
-proxy = struct.pack("<I16sHBBI", PROXY_MAGIC, b"CW Mem".ljust(16, b"\0"),
-                    0, U("MEMU_LEN"), 0, U("MEMU_MAGIC"))
+proxy = struct.pack(
+    "<I16sHBBI",
+    PROXY_MAGIC,
+    b"CW Mem".ljust(16, b"\0"),
+    0,
+    U("MEMU_LEN"),
+    0,
+    U("MEMU_MAGIC"),
+)
 if len(proxy) != 28:
     raise ValueError("configuration proxy descriptor layout changed")
 a.prefix("CFG_PROXY", proxy)

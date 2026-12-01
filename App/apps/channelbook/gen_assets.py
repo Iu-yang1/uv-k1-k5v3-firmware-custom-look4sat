@@ -2,6 +2,7 @@
 # Copyright 2026 Armel F4HWN
 # Licensed under the Apache License, Version 2.0.
 """ChannelBook UI strings, tone names and reusable screen artwork."""
+
 import os
 import re
 import sys
@@ -20,8 +21,7 @@ def tiny_font():
     source = source.split("const uint8_t gFont3x5[", 1)[1]
     source = source.split("=", 1)[1].split(";", 1)[0]
     source = re.sub(r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S)
-    font = [int(value, 0) for value in
-            re.findall(r"0x[0-9a-fA-F]+|\b\d+\b", source)]
+    font = [int(value, 0) for value in re.findall(r"0x[0-9a-fA-F]+|\b\d+\b", source)]
     assert len(font) == 96 * 3
     return font
 
@@ -31,9 +31,11 @@ TINY = tiny_font()
 
 def pages(pixels, width, height):
     assert height % 8 == 0
-    return bytes(sum(1 << bit for bit in range(8)
-                     if (x, page * 8 + bit) in pixels)
-                 for page in range(height // 8) for x in range(width))
+    return bytes(
+        sum(1 << bit for bit in range(8) if (x, page * 8 + bit) in pixels)
+        for page in range(height // 8)
+        for x in range(width)
+    )
 
 
 def tiny_row(text, y=2):
@@ -41,7 +43,7 @@ def tiny_row(text, y=2):
     row = bytearray(W)
     x = (W - len(text) * 4) // 2
     for char in text:
-        glyph = TINY[(ord(char) - 32) * 3:][:3]
+        glyph = TINY[(ord(char) - 32) * 3 :][:3]
         for column, value in enumerate(glyph):
             row[x + column] |= value << y
         x += 4
@@ -55,7 +57,7 @@ def capsule_row(text, chars=None):
     row = bytearray(end + 1)
     x = 2
     for char in text:
-        glyph = TINY[(ord(char) - 32) * 3:][:3]
+        glyph = TINY[(ord(char) - 32) * 3 :][:3]
         for column, value in enumerate(glyph):
             row[x + column] |= value << 1
         x += 4
@@ -74,10 +76,10 @@ def tiny_action_width(action):
 def draw_tiny_action(row, action, x):
     key, label = action
     capsule = capsule_row(key)
-    row[x:x + len(capsule)] = capsule
+    row[x : x + len(capsule)] = capsule
     x += len(capsule) + 2
     for char in label:
-        glyph = TINY[(ord(char) - 32) * 3:][:3]
+        glyph = TINY[(ord(char) - 32) * 3 :][:3]
         for column, value in enumerate(glyph):
             row[x + column] |= value << 1
         x += 4
@@ -86,8 +88,7 @@ def draw_tiny_action(row, action, x):
 def tiny_three_actions(left, center, right):
     """Place three key capsules and labels across one framebuffer row."""
     row = bytearray(W)
-    positions = (0, (W - tiny_action_width(center)) // 2,
-                 W - tiny_action_width(right))
+    positions = (0, (W - tiny_action_width(center)) // 2, W - tiny_action_width(right))
     for action, x in zip((left, center, right), positions):
         draw_tiny_action(row, action, x)
     return bytes(row)
@@ -100,9 +101,11 @@ def alert():
     """Large radio-memory card with an exclamation mark."""
     px = set()
     for x in range(2, ALERT_W - 2):
-        px.add((x, 3)); px.add((x, 27))
+        px.add((x, 3))
+        px.add((x, 27))
     for y in range(5, 26):
-        px.add((0, y)); px.add((ALERT_W - 1, y))
+        px.add((0, y))
+        px.add((ALERT_W - 1, y))
     px.update(((1, 4), (ALERT_W - 2, 4), (1, 26), (ALERT_W - 2, 26)))
     for y in range(9, 18):
         px.update(((10, y), (11, y), (12, y)))
@@ -121,31 +124,52 @@ a.text("T_CHANNEL", "CHANNEL")
 a.text("T_NOT_FOUND", "NOT FOUND")
 a.text("T_EMPTY", "NO CHANNELS")
 a.text("T_PROGRAM", "PROGRAM WITH CHIRP")
-a.raw("A_ALPHA_GROUPS", b"".join(label.encode().ljust(8, b"\0") for label in
-                               ("0-9", "ABC", "DEF", "GHI", "JKL",
-                                "MNO", "PQRS", "TUV", "WXYZ", "NO NAME")))
+a.raw(
+    "A_ALPHA_GROUPS",
+    b"".join(
+        label.encode().ljust(8, b"\0")
+        for label in (
+            "0-9",
+            "ABC",
+            "DEF",
+            "GHI",
+            "JKL",
+            "MNO",
+            "PQRS",
+            "TUV",
+            "WXYZ",
+            "NO NAME",
+        )
+    ),
+)
 
 a.raw("ART_ALERT", alert())
 a.raw("ART_STATUS", capsule_row("CHANNELBOOK"))
-a.raw("ART_FOOT_GROUP_SCAN", tiny_three_actions(("MENU", "OPEN"),
-                                                ("F", "ALPHANUM"),
-                                                ("EXIT", "QUIT")))
-a.raw("ART_FOOT_GROUP_ALPHA", tiny_three_actions(("MENU", "OPEN"),
-                                                 ("F", "MEM NUM"),
-                                                 ("EXIT", "QUIT")))
-a.raw("ART_FOOT_GROUP_RANGE", tiny_three_actions(("MENU", "OPEN"),
-                                                 ("F", "LISTS"),
-                                                 ("EXIT", "QUIT")))
+a.raw(
+    "ART_FOOT_GROUP_SCAN",
+    tiny_three_actions(("MENU", "OPEN"), ("F", "ALPHANUM"), ("EXIT", "QUIT")),
+)
+a.raw(
+    "ART_FOOT_GROUP_ALPHA",
+    tiny_three_actions(("MENU", "OPEN"), ("F", "MEM NUM"), ("EXIT", "QUIT")),
+)
+a.raw(
+    "ART_FOOT_GROUP_RANGE",
+    tiny_three_actions(("MENU", "OPEN"), ("F", "LISTS"), ("EXIT", "QUIT")),
+)
 # Keep the three list footers contiguous: the app selects one by catalog index.
-a.raw("ART_FOOT_LIST", tiny_three_actions(("MENU", "TUNE"),
-                                           ("F", "ALPHANUM"),
-                                           ("EXIT", "BACK")))
-a.raw("ART_FOOT_LIST_ALPHA", tiny_three_actions(("MENU", "TUNE"),
-                                                 ("F", "MEM NUM"),
-                                                 ("EXIT", "BACK")))
-a.raw("ART_FOOT_LIST_RANGE", tiny_three_actions(("MENU", "TUNE"),
-                                                 ("F", "LISTS"),
-                                                 ("EXIT", "BACK")))
+a.raw(
+    "ART_FOOT_LIST",
+    tiny_three_actions(("MENU", "TUNE"), ("F", "ALPHANUM"), ("EXIT", "BACK")),
+)
+a.raw(
+    "ART_FOOT_LIST_ALPHA",
+    tiny_three_actions(("MENU", "TUNE"), ("F", "MEM NUM"), ("EXIT", "BACK")),
+)
+a.raw(
+    "ART_FOOT_LIST_RANGE",
+    tiny_three_actions(("MENU", "TUNE"), ("F", "LISTS"), ("EXIT", "BACK")),
+)
 a.raw("ART_FOOT_SEARCH", tiny_row(""))
 a.raw("ART_FOOT_EXIT", tiny_row("EXIT CLOSE"))
 a.const("ALERT_W", ALERT_W)

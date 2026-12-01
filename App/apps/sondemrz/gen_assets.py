@@ -41,10 +41,19 @@ a.u16("ATT_REG13", [0x03DF, 0x03DD, 0x03DB, 0x03D9, 0x0379, 0x0139])
 a.const("ATT_COUNT", 6)
 ATT_REC = 16
 ATT_LBL = ["ATT 0dB", "ATT 6dB", "ATT 15dB", "ATT 27dB", "ATT BYP", "ATT BYP+"]
-a.raw("ATT_LBL", b"".join((bytes([128 - 4 * len(s)]) + s.encode()).ljust(ATT_REC, b"\0")
-                          for s in ATT_LBL))
+a.raw(
+    "ATT_LBL",
+    b"".join(
+        (bytes([128 - 4 * len(s)]) + s.encode()).ljust(ATT_REC, b"\0") for s in ATT_LBL
+    ),
+)
 a.const("ATT_REC", ATT_REC)
 # CORDIC atan(2^-i), in centi-arcseconds, loaded into the overlay decoder.
-a.raw("MRZ_ARC", b"".join(struct.pack("<I", round(math.degrees(math.atan(2.0 ** -i)) * 360000.0))
-                           for i in range(24)))
+a.raw(
+    "MRZ_ARC",
+    b"".join(
+        struct.pack("<I", round(math.degrees(math.atan(2.0**-i)) * 360000.0))
+        for i in range(24)
+    ),
+)
 a.main()

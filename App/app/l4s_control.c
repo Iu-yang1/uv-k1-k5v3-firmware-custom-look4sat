@@ -720,10 +720,7 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
             state.menu_open=true;gUpdateDisplay=true;return true;
         }
     }
-    uint8_t previous=state.ui_page;
-    bool handled=L4S_FilterKey(&state,key,pressed,&key_release_latch);
-    if(previous!=state.ui_page)gUpdateDisplay=true;
-    return handled;
+    return L4S_FilterKey(&state,key,pressed,&key_release_latch);
 }
 
 bool L4S_RequestPage(uint8_t page)

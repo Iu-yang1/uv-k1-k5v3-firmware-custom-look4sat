@@ -61,7 +61,7 @@ class RssiTest(unittest.TestCase):
             self.assertEqual(raw // 2 - 160, self.dbm())
             frame = ctypes.create_string_buffer(896)
             self.assertEqual(0, self.fw.lib.Host_Render(frame))
-            self.assertIn(displayed, self.fw.lib.Host_DisplayText(5))
+            self.assertIn(displayed, self.fw.lib.Host_DisplayText(1))
 
     def test_sampling_is_rate_limited_and_resumes_after_physical_ptt(self):
         self.assertTrue(self.fw.lib.Host_SampleRssi(10, 100, -6))
@@ -108,7 +108,7 @@ class RssiTest(unittest.TestCase):
                 self.fw.lib.Host_SampleRssi(now, raw, correction)
             frame = ctypes.create_string_buffer(896)
             self.assertEqual(0, self.fw.lib.Host_Render(frame))
-            self.assertIn(expected, self.fw.lib.Host_DisplayText(5))
+            self.assertIn(expected, self.fw.lib.Host_DisplayText(1))
 
 
 if __name__ == '__main__':

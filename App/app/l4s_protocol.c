@@ -60,7 +60,7 @@ void L4S_Abort(L4S_State *s, uint8_t reason)
     s->aborts++;
     stop(s, reason);
     if (s->session) s->retired_session = s->session;
-    s->session = 0;s->ui_page=0;
+    s->session = 0;
 #ifdef ENABLE_L4S_OFFLINE
     s->offline = false;
 #endif

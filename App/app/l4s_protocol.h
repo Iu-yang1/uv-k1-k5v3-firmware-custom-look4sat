@@ -87,7 +87,7 @@ typedef struct {
     uint16_t correction_step_hz;
     uint32_t requests,rejected,aborts,usb_losses,reply_drops,crc_errors,length_errors,max_gap;
     uint32_t pass_updated,pass_seconds;
-    uint8_t stop_reason,pass_phase,rssi,last_rejection,ui_page;
+    uint8_t stop_reason,pass_phase,rssi,last_rejection;
     int16_t rssi_dbm;
     uint32_t rssi_sampled_at;
     bool local_macro;

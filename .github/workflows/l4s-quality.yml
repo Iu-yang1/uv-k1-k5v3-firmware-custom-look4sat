@@ -16,7 +16,7 @@ jobs:
       - name: Build L4S native host simulation
         run: |
           mkdir -p build/host
-          gcc -std=c11 -Wall -Wextra -Werror -DENABLE_FEAT_F4HWN -DENABLE_FEAT_F4HWN_SET_FNT -DENABLE_FEAT_F4HWN_FW_ASSETS -fPIC -shared -O2 \
+          gcc -std=c11 -Wall -Wextra -Werror -fPIC -shared -O2 \
             -I App/app -I App \
             App/app/l4s_protocol.c App/app/l4s_rssi.c App/app/l4s_io.c \
             App/app/l4s_settings.c App/app/l4s_store.c App/app/l4s_macros.c \
@@ -26,7 +26,7 @@ jobs:
             -o build/host/l4s_host.dll
       - name: Build offline-feature host simulation
         run: |
-          gcc -std=c11 -Wall -Wextra -Werror -DENABLE_FEAT_F4HWN -DENABLE_FEAT_F4HWN_SET_FNT -DENABLE_FEAT_F4HWN_FW_ASSETS -fPIC -shared -O2 -DENABLE_L4S_OFFLINE \
+          gcc -std=c11 -Wall -Wextra -Werror -fPIC -shared -O2 -DENABLE_L4S_OFFLINE \
             -I App/app -I App \
             App/app/l4s_protocol.c App/app/l4s_rssi.c App/app/l4s_io.c \
             App/app/l4s_settings.c App/app/l4s_store.c App/app/l4s_macros.c \

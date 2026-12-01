@@ -142,7 +142,7 @@ if(ENABLE_L4S_CONTROL)
     target_link_options(${EXE_NAME} PRIVATE -Oz -flto-partition=one)
     if(ENABLE_L4S_OFFLINE)
         set_source_files_properties(App/app/l4s_ephemeris.c App/app/l4s_eph_store.c App/ui/l4s_offline_ui.c
-            PROPERTIES COMPILE_OPTIONS "-fno-lto;-Oz")
+            PROPERTIES COMPILE_OPTIONS "-fno-lto;-Oz;-fno-merge-constants")
     endif()
 endif()
 

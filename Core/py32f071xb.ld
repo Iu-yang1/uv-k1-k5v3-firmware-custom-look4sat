@@ -88,7 +88,8 @@ SECTIONS
   {
     . = ALIGN(4);
     *(.text.l4s_resident)
-    *(EXCLUDE_FILE (*l4s_ephemeris.c.obj *l4s_eph_store.c.obj *l4s_offline_ui.c.obj) .text .text.*)
+    *(EXCLUDE_FILE (*l4s_ephemeris.c.obj *l4s_eph_store.c.obj *l4s_offline_ui.c.obj) .text)
+    *(EXCLUDE_FILE (*l4s_ephemeris.c.obj *l4s_eph_store.c.obj *l4s_offline_ui.c.obj) .text.*)
     *(.glue_7)         /* glue arm to thumb code */
     *(.glue_7t)        /* glue thumb to arm code */
     *(.eh_frame)
@@ -104,7 +105,8 @@ SECTIONS
   .rodata :
   {
     . = ALIGN(4);
-    *(EXCLUDE_FILE (*l4s_ephemeris.c.obj *l4s_eph_store.c.obj *l4s_offline_ui.c.obj) .rodata .rodata.*)
+    *(EXCLUDE_FILE (*l4s_ephemeris.c.obj *l4s_eph_store.c.obj *l4s_offline_ui.c.obj) .rodata)
+    *(EXCLUDE_FILE (*l4s_ephemeris.c.obj *l4s_eph_store.c.obj *l4s_offline_ui.c.obj) .rodata.*)
     . = ALIGN(4);
   } >FLASH
 

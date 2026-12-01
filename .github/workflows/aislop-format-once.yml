@@ -1,0 +1,61 @@
+name: One-time scoped Python format remediation
+on:
+  push:
+    branches: [ 'review/aislop-format-20261201' ]
+    paths: [ '.github/workflows/aislop-format-once.yml' ]
+permissions:
+  contents: write
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Format only explicitly reviewed Python paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${GITHUB_REF}" = "refs/heads/review/aislop-format-20261201"
+          python3 -m pip install --disable-pip-version-check ruff==0.11.13
+          files=(
+            App/apps/afscope/gen_assets.py
+            App/apps/aisrx/gen_assets.py
+            App/apps/app_screenshot.py
+            App/apps/aprsdigi/gen_assets.py
+            App/apps/aprsrx/gen_assets.py
+            App/apps/beacon/gen_assets.py
+            App/apps/channelbook/gen_assets.py
+            App/apps/cwdecode/gen_assets.py
+            App/apps/cwkeyer/gen_assets.py
+            App/apps/cwmemedit/gen_assets.py
+            App/apps/cwqsoauto/build.py
+            App/apps/cwqsoauto/gen_assets.py
+            App/apps/cwtrainer/gen_assets.py
+            App/apps/epirb406/gen_assets.py
+            App/apps/flashmap/gen_assets.py
+            App/apps/foxhunt/gen_assets.py
+            App/apps/geonav/gen_assets.py
+            App/apps/pocsagrx/gen_assets.py
+            App/apps/qrmap/gen_assets.py
+            App/apps/scan406/gen_assets.py
+            App/apps/sondem10/gen_assets.py
+            App/apps/sondem20/gen_assets.py
+            App/apps/sondemrz/gen_assets.py
+            App/apps/spectrum3d/gen_assets.py
+            cmake/pack_fw_assets.py
+            tools/m5stack/tab5-k1viewer/scripts/gen_uv_k1_skin.py
+            tools/m5stack/tab5-k1viewer/scripts/png_to_rgb565.py
+          )
+          python3 -m ruff check --select I --fix "${files[@]}"
+          python3 -m ruff format "${files[@]}"
+          python3 -m ruff check --select I "${files[@]}"
+          python3 -m ruff format --check "${files[@]}"
+          python3 -m py_compile "${files[@]}"
+          git diff --check
+          git diff --stat
+          git add -- "${files[@]}"
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Format Python generators and build utilities using Ruff'
+            git push origin HEAD:refs/heads/review/aislop-format-20261201
+          fi

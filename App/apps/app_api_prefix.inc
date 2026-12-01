@@ -90,19 +90,25 @@
     .sys_stack_free_now  = STACK_FreeNow,
     .sys_stack_free_min  = STACK_FreeMinimum,
 #endif
+#ifdef APP_FULL_API3
     .append_i32          = app_append_i32,
-    .af_capture_open     = app_af_capture_open,
-    .af_capture_sample   = app_af_capture_sample,
-    .af_capture_close    = app_af_capture_close,
     .cycles_48mhz        = app_cycles_48mhz,
     .draw_frequency      = app_draw_frequency,
     .append_u32          = app_append_u32,
+    .tx_prepare          = RADIO_PrepareTx,
+#endif
+#ifdef ENABLE_OVERLAY_RX_AUDIO
+    .af_capture_open     = app_af_capture_open,
+    .af_capture_sample   = app_af_capture_sample,
+    .af_capture_close    = app_af_capture_close,
+#endif
     /* Outside the block above: the hand-off is a loader service, available
      * wherever overlay apps are (this whole file), with or without the
      * system information; inside it, an app would call a NULL pointer. */
+#ifdef ENABLE_OVERLAY_HANDOFF
     .handoff             = app_handoff,
     .handoff_read        = app_handoff_read,
-    .tx_prepare          = RADIO_PrepareTx,
+#endif
 #ifdef APP_SERIAL
     .serial_read         = app_serial_read,
     .serial_write        = app_serial_write,

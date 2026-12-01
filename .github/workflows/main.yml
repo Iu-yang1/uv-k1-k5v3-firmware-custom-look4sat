@@ -33,6 +33,14 @@ jobs:
         cd tools/l4s
         python3 -m unittest -v test_port_layout
 
+    - name: Upload linker maps (including failed links)
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: firmware-linker-maps
+        path: build/*/*.map
+        if-no-files-found: warn
+
     - name: Upload artifacts
       uses: actions/upload-artifact@v4
       with:

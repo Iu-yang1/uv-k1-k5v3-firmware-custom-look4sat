@@ -39,16 +39,19 @@ class PortLayoutTest(unittest.TestCase):
         self.assertIn('h.api_min == 4u',loader)
         self.assertIn('&app_api_legacy_l4s',loader)
 
-    def test_full_upstream_audio_and_handoff_services_are_available(self):
+    def test_optional_services_are_compiled_only_for_full_profiles(self):
         presets=json.loads((ROOT/'CMakePresets.json').read_text(encoding='utf-8'))
         options=next(p['cacheVariables'] for p in presets['configurePresets'] if p['name']=='L4S')
-        self.assertTrue(options['ENABLE_OVERLAY_RX_AUDIO'])
-        self.assertTrue(options['ENABLE_OVERLAY_HANDOFF'])
+        self.assertFalse(options['ENABLE_OVERLAY_RX_AUDIO'])
+        self.assertFalse(options['ENABLE_OVERLAY_HANDOFF'])
         self.assertFalse(options['ENABLE_FEAT_F4HWN_OVERLAY_INFO'])
         loader=(ROOT/'App/apps/app_overlay.c').read_text(encoding='utf-8')
         prefix=(ROOT/'App/apps/app_api_prefix.inc').read_text(encoding='utf-8')
         self.assertIn('.af_capture_open     = app_af_capture_open',prefix)
         self.assertIn('.handoff             = app_handoff',prefix)
+        self.assertIn('#ifdef ENABLE_OVERLAY_RX_AUDIO',prefix)
+        self.assertIn('#ifdef ENABLE_OVERLAY_HANDOFF',prefix)
+        self.assertIn('h->api_min >= 3u && !(h->required_caps & APP_CAP_L4S)',loader)
         cmake=(ROOT/'CMakeLists.txt').read_text(encoding='utf-8')
         self.assertIn('option(ENABLE_OVERLAY_RX_AUDIO "Resident overlay RX audio capture" ON)',cmake)
         self.assertIn('option(ENABLE_OVERLAY_HANDOFF "Resident overlay application hand-off" ON)',cmake)

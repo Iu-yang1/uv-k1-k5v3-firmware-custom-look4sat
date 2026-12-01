@@ -67,7 +67,10 @@
 #include "version.h"
 #include "stack_usage.h"
 #endif
-#ifdef ENABLE_USB
+#if defined(ENABLE_OVERLAY_RX_AUDIO) && defined(ENABLE_OVERLAY_HANDOFF)
+#define APP_FULL_API3
+#endif
+#if defined(ENABLE_USB) && defined(APP_FULL_API3)
 #define APP_SERIAL 1
 #include "app/uart.h"
 #include "driver/vcp.h"
@@ -888,6 +891,7 @@ extern uint64_t __aeabi_uidivmod(uint32_t n, uint32_t d);
  * digits come out least significant first, one __aeabi_uidivmod each (GCC
  * would call the divide twice for u % 10 and u / 10), then are copied back in
  * order. Not NUL-terminated, returns the end. */
+#ifdef APP_FULL_API3
 static char *app_append_u32(char *dst, uint32_t u)
 {
     char digits[10];
@@ -945,12 +949,15 @@ static void app_draw_frequency(uint32_t f_10hz, uint8_t x, uint8_t line)
     UI_DisplayFrequency(s, x, line, false);
 }
 
+#endif
+
 /* ---- API level 3: RX audio capture on PA4 ----
  * The sequence the PA4 apps proved on the radio (EPIRB 406 first): PA4 has no
  * DC reference of its own, so the MCU DAC (channel 1, output buffer off,
  * software trigger) holds it at mid-scale for the whole capture; the ADC reads
  * channel 4 with the sample time the battery channel 8 was given. One app
  * runs at a time, so the snapshot lives here instead of in each overlay. */
+#ifdef ENABLE_OVERLAY_RX_AUDIO
 #define APP_AFC_ADC_CH_PA4  4u
 #define APP_AFC_SMP4_POS    12u
 #define APP_AFC_SMP8_POS    24u
@@ -1013,6 +1020,8 @@ static void app_af_capture_close(void)
     GPIOA->MODER  = app_afc.moder;
 }
 
+#endif
+
 /* ---- API level 3: 48 MHz cycle clock ----
  * Re-read the tick until it is stable around the SysTick read. A reload the
  * interrupt has not served yet leaves the tick one behind: then count it and
@@ -1021,6 +1030,7 @@ static void app_af_capture_close(void)
  * its 32-bit wrap, as Linux starts jiffies before theirs: an app that compares
  * it without a signed difference fails a few seconds after it starts, every
  * run, instead of once in a while depending on radio uptime. */
+#ifdef APP_FULL_API3
 #define APP_CYC_HZ                 48000000u
 #define APP_CYC_DIAGNOSTIC_WRAP_S  10u
 _Static_assert(APP_CYC_DIAGNOSTIC_WRAP_S > 0u &&
@@ -1049,6 +1059,8 @@ static uint32_t app_cycles_48mhz(void)
     return app_cycles_raw() + app_cyc_base;
 }
 
+#endif
+
 /* ---- v2 battery / backlight ---- */
 static void app_draw_battery(void)
 {
@@ -1067,15 +1079,21 @@ static void app_battery_sample(void)
  * only the battery_sample() service. */
 bool APP_AfCaptureYieldAdc(void)
 {
+ #ifdef ENABLE_OVERLAY_RX_AUDIO
     if (!app_afc.open)
         return false;
     app_afc_select_battery();
     return true;
+#else
+    return false;
+#endif
 }
 
 void APP_AfCaptureResumeAdc(void)
 {
+#ifdef ENABLE_OVERLAY_RX_AUDIO
     app_afc_select_pa4();
+#endif
 }
 
 /* ---- v2 TX (beacon) ---- */
@@ -1183,6 +1201,12 @@ static uint8_t app_read_validated_header(uint8_t slot, app_header_t *h)
     if (h->api_min == 3u && (h->required_caps & APP_CAP_SERIAL) &&
         (!memcmp(h->name, "Look4Sat", 9) || !memcmp(h->name, "CWPractice", 11)))
         return APP_ERR_ABI;
+#ifndef APP_FULL_API3
+    /* Compact builds retain the pre-merge L4S profile. Older modules have
+     * no per-callback capability bits for the optional level-3 services. */
+    if (h->api_min >= 3u && !(h->required_caps & APP_CAP_L4S))
+        return APP_ERR_CAP;
+#endif
     if (h->abi_major != APP_ABI_MAJOR || h->api_min == 0u ||
         h->api_min > APP_RESIDENT_API_LEVEL)           return APP_ERR_ABI;
     if (!(h->flags & APP_FLAG_COMMITTED))     return APP_ERR_NOT_COMMITTED;
@@ -1250,6 +1274,7 @@ static void app_config_proxy_resolve(void)
  * handoff() only resolves the target and stages the message; the launch happens
  * in APP_LaunchOverlay once the running app has returned and its config is
  * committed, so the overlay is never overwritten under the running code. */
+#ifdef ENABLE_OVERLAY_HANDOFF
 _Static_assert(APP_HANDOFF_MAX >= 1u && APP_HANDOFF_MAX <= UINT8_MAX,
                "hand-off lengths are uint8_t: a larger mailbox would wrap the clamp");
 
@@ -1307,6 +1332,8 @@ static int16_t app_handoff_read(void *buf, uint8_t max, char *from)
     }
     return len;
 }
+
+#endif
 
 uint8_t APP_ValidateSlot(uint8_t slot, app_header_t *out_header)
 {
@@ -1579,9 +1606,13 @@ static uint8_t app_launch(uint8_t slot)
     /* Log the launch, after making room for the run if little is left; a
      * hand-off launch with its sender and message, for a resume. */
     app_state.journal_pending = false;
+#ifdef ENABLE_OVERLAY_HANDOFF
     const uint8_t sent = app_state.handoff_unread ? (uint8_t)(1u + app_state.handoff_len) : 0u;
     app_journal_write(sent ? (uint8_t)(slot | APP_JOURNAL_HANDOFF) : slot,
                       &app_state.handoff_from, sent, APP_JOURNAL_RESERVE);
+#else
+    app_journal_write(slot, app_state.cfg_buf, 0u, APP_JOURNAL_RESERVE);
+#endif
 
     app_state.allow_screen_saver = (h.flags & APP_FLAG_SCREEN_SAVER) != 0;
     app_state.screen_saver_wake = false;
@@ -1616,7 +1647,9 @@ static uint8_t app_launch(uint8_t slot)
     RADIO_SetupRegisters(true);
 
     app_entry_t entry = (app_entry_t)(((uint32_t)ws + h.entry_off) | 1u);
+#ifdef APP_FULL_API3
     app_cyc_base = APP_CYC_DIAGNOSTIC_START - app_cycles_raw();
+#endif
 #ifdef ENABLE_L4S_CONTROL
     CW_KeyerReconfigure(false);
 #endif
@@ -1630,7 +1663,9 @@ static uint8_t app_launch(uint8_t slot)
     overlay_running = false;
 
     /* A capture the app left open must not keep PA4 and the DAC. */
+#ifdef ENABLE_OVERLAY_RX_AUDIO
     app_af_capture_close();
+#endif
 #ifdef APP_SERIAL
     app_serial_release();
 #endif
@@ -1706,6 +1741,7 @@ uint8_t gAppLastSlot;
 uint8_t APP_LaunchOverlay(uint8_t slot)
 {
     gAppVfoExit = false;   /* result belongs only to this top-level launch */
+#ifdef ENABLE_OVERLAY_HANDOFF
     uint8_t fast_hops = 0;
     /* A menu or shortcut launch carries no message; a power-on resume gives
      * its app back the one it was launched with (APP_ResumeOverlay). */
@@ -1725,6 +1761,10 @@ uint8_t APP_LaunchOverlay(uint8_t slot)
             return APP_CHAIN_ABORTED;
         app_state.handoff_unread = true;   /* until read, or the target's own handoff() */
     }
+#else
+    gAppLastSlot = slot;
+    return app_launch(slot);
+#endif
 }
 
 uint8_t APP_ResumeOverlay(void)

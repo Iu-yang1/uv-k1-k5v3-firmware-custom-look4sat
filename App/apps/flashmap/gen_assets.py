@@ -23,6 +23,8 @@ a.table(
         "CONFIG 4",
         "STATE A",
         "STATE B",
+        "EPHEMERIS A",
+        "EPHEMERIS B",
         "FW0 ASSETS",
         "FW1 ASSETS",
         "FW2 ASSETS",
@@ -49,6 +51,7 @@ a.table(
         "Firmware fonts + UI data",
         "Sonic 4K interop area",
         "Blank, all bytes FF",
+        "L4E2 cached passes, 64 KB",
     ],
 )
 a.table("T_HEADER_STATE", ["EMPTY", "BAD HEADER", "UNNAMED"])
@@ -68,6 +71,7 @@ a.table(
         "LIVE",
         "SEC",
         "LOCK",
+        "EPH",
     ],
 )
 

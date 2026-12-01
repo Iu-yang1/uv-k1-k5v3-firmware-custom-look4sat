@@ -1,15 +1,21 @@
-# L4S cached pass tracking (L4E1)
+# L4S cached pass tracking (L4E2)
 
-The phone propagates TLE/OEM data for the selected observer and transponder. The handset does not run SGP4: it interpolates azimuth/elevation/range rate and calculates RX/TX Doppler from nominal frequencies. The 1 kHz TIM2 counter is anchored by phone UTC; it is not a battery-backed RTC. Reset loses UTC, not the cache. Resync UTC after reset; the anchor expires after 24 hours. No automatic PTT.
+The phone propagates TLE/OEM orbits for the selected observer and transponder, packages multiple upcoming passes, and uploads them over USB. The radio interpolates cached samples and calculates Doppler locally; it does not run SGP4. UTC is anchored to the 1 kHz TIM2 counter and expires after 24 hours. Reset requires a new time synchronization. No automatic PTT.
 
-## Storage and transport
+## Partition migration
 
-0x016000 and 0x017000 are 4096-byte A/B sectors holding one logical pass, not two independently selectable passes. Header 80 bytes, then up to 669 six-byte points: unsigned azimuth tenths of a degree, signed elevation tenths, signed range rate m/s, little endian. Header generation and CRC written last; validate both CRCs when loading and select newest valid generation. Previous committed pass survives incomplete upload. A 2-second interval spans at most 22m16s.
+The first 84 app slots retain their existing addresses. The final 16 former slots become two 64 KiB banks at 0x1AA000 and 0x1BA000. The firmware asset region begins at 0x1CA000 unchanged. Before upgrading from the experimental 100-slot build, export any apps in retired slots and clear those slots using that build, then reinstall them into available slots 1–84. Upload refuses an inactive bank containing unrecognized data. Do not use the old 100-slot installer against the new partition map. Earlier L4E1 cached passes must be regenerated on the phone.
 
-HELLO bit 32768 indicates command 0x0713, existing L4S session and framing. Subcommands: CLOCK (0 + uint32 UTC seconds + uint16 milliseconds), BEGIN (1 + header with zero generation/header CRC), DATA (2 + uint16 contiguous offset + <=105 bytes not crossing a NOR page), COMMIT (3), STATUS (4), CANCEL (5). BEGIN/DATA/COMMIT ACCEPTED, CLOCK/verified STATUS APPLIED; retry BUSY with a new sequence. No wire changes to old commands.
+## Protocol
 
-Header: magic L4E1 (0), start UTC seconds (4), count (8), step ms (10), RX/TX bases (12/16), signed RX/TX correction Hz (20/24), generation (28), tuning step Hz (32), payload CRC16-XMODEM (34), header CRC16-XMODEM with this field zeroed (36), mode pair (38/39), narrow (40), tone choices (41/42), zero reserved (43), profile key (44), ASCII name (60), exact LOS offset ms (76; zero means last sample). All multibyte fields little endian.
+HELLO capability 0x10000 advertises command 0x0714. The conflicting experimental 0x0713 interfaces are not advertised or accepted. All integers are little endian. Payload subcommands: STATUS 0; CLOCK 1 + uint64 UTC milliseconds; BEGIN 2 + uint32 transaction, size, expected generation; DATA 3 + uint32 transaction, offset, 1–64 bytes; COMMIT 4 + uint32 transaction; CANCEL 5 + uint32 transaction. Poll STATUS for phase and progress. The 18-byte status starts with version 1, phase, pending, clock-valid, then generation, transaction and offset (uint32 each), and pass count (uint16). CRC32 and the last-written commit marker protect the active generation from interrupted updates. Storage and sample execution banks share a bounded RAM execution workspace, not a cross-bank call stack.
 
-On phone choose pass/transponder, save offline, disconnect USB, open handset Look4Sat and press 8. Press 5 for live/polar/details. Before AOS, wait; at LOS stop TX and invalidate pair; EXIT leaves. Retuning is frozen while transmitting, including CW gaps. Phone control and cached control are mutually exclusive. Resync UTC alone if restarting with a still-valid cache.
+L4E2 has a 256-byte bank header, 80-byte pass headers, and either six-byte velocity samples (signed half-m/s, unsigned azimuth tenths, signed elevation tenths) or eight-byte frequency-offset samples. Per-pass radio metadata includes RX/TX base, mode, bandwidth, CTCSS, correction, and tuning step. The normal phone producer samples at 1 second. The endpoint at LOS is excluded from tuning.
 
-Accuracy depends on phone orbit/observer solution, sample interval, handset oscillator drift, and USB clock transfer latency. No measured oscillator accuracy or on-air validation is claimed.
+## Operation
+
+Upload upcoming passes from Look4Sat. Disconnect USB, open the handset Look4Sat screen, use UP/DOWN to choose a cached pass and press 8 to start. Press 5 to switch tracking view. Before AOS the radio waits; at LOS it invalidates the pair and stops transmission. EXIT leaves. Phone control and cached control are mutually exclusive. Frequency changes are held during transmission and CW gaps. Resync the clock after reboot.
+
+## Validation boundary
+
+Host simulation tests cover the transaction, interpolation and state machine. ARM link, asset-bank sizes, physical flash timing, oscillator accuracy, USB transfer and on-air performance must be verified separately. Do not infer hardware validation from simulation.

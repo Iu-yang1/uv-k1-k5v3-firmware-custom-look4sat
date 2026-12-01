@@ -6,9 +6,9 @@ int memcmp(const void *a,const void *b,size_t n){const unsigned char *x=a,*y=b;w
 #include "l4s_ephemeris.c"
 #include "l4s_eph_store.c"
 #if L4S_RENDER_PAGE == 5
-#define EPH_BANK_SAMPLE
-#else
 #define EPH_BANK_STORAGE
+#else
+#define EPH_BANK_SAMPLE
 #endif
 #include "l4s_ephemeris.inc"
 __attribute__((section(".text.entry")))

@@ -36,7 +36,8 @@
 #define STATE_FIRST         (CONFIG_FIRST + CONFIG_COUNT)
 #define APP_SLOT_FIRST      (STATE_FIRST + 2u)
 #define APP_SLOT_COUNT      84u
-#define FW_ASSET_FIRST      (APP_SLOT_FIRST + APP_SLOT_COUNT)
+#define EPH_FIRST           (APP_SLOT_FIRST + APP_SLOT_COUNT)
+#define FW_ASSET_FIRST      (EPH_FIRST + 2u)
 #define FW_ASSET_COUNT      FW_SLOT_COUNT
 #define SONIC_FIRST         (FW_ASSET_FIRST + FW_ASSET_COUNT)
 #define BREAK_ENTRY         (SONIC_FIRST + 1u)  /* before the registers: own space */
@@ -308,9 +309,12 @@ static void entry_range(uint16_t entry, uint32_t *start, uint32_t *end)
     } else if (entry < APP_SLOT_FIRST) {
         *start = STATE_BASE + (uint32_t)(entry - STATE_FIRST) * STATE_SECTOR;
         *end = *start + STATE_SECTOR - 1u;
-    } else if (entry < FW_ASSET_FIRST) {
+    } else if (entry < EPH_FIRST) {
         *start = APP_REGION_BASE + (uint32_t)(entry - APP_SLOT_FIRST) * APP_SLOT_STRIDE;
         *end = *start + APP_SLOT_STRIDE - 1u;
+    } else if (entry < FW_ASSET_FIRST) {
+        *start = 0x1AA000u + (uint32_t)(entry - EPH_FIRST) * 0x10000u;
+        *end = *start + 0xFFFFu;
     } else if (entry < SONIC_FIRST) {
         *start = FW_ASSET_REGION_BASE +
                  (uint32_t)(entry - FW_ASSET_FIRST) * FW_ASSET_SLOT_SIZE;
@@ -589,11 +593,11 @@ static void format_label(uint16_t entry, char *out)
     } else if (entry < APP_SLOT_FIRST) {
         const uint16_t zone = 10u + entry - STATE_FIRST;
         asset_text(T_ZONE + zone * T_ZONE_STRIDE, out, T_ZONE_STRIDE);
-    } else if (entry < FW_ASSET_FIRST) {
+    } else if (entry < EPH_FIRST) {
         format_slot((uint8_t)(entry - APP_SLOT_FIRST), false, out);
     } else {
         /* the break has no label of its own */
-        const uint16_t zone = 12u + entry - FW_ASSET_FIRST - (entry > BREAK_ENTRY);
+        const uint16_t zone = 12u + entry - EPH_FIRST - (entry > BREAK_ENTRY);
         asset_text(T_ZONE + zone * T_ZONE_STRIDE, out, T_ZONE_STRIDE);
     }
 }
@@ -611,9 +615,11 @@ static void format_description(uint16_t entry, char *out)
     } else if (entry < APP_SLOT_FIRST) {
         format_state_description((uint8_t)(entry - STATE_FIRST), out);
         return;
-    } else if (entry < FW_ASSET_FIRST) {
+    } else if (entry < EPH_FIRST) {
         format_app_description((uint8_t)(entry - APP_SLOT_FIRST), out);
         return;
+    } else if (entry < FW_ASSET_FIRST) {
+        description = 12u;
     } else if (entry < SONIC_FIRST) {
         description = 9u;
     } else if (entry == SONIC_FIRST) {
@@ -648,8 +654,10 @@ static uint8_t entry_type(uint16_t entry)
         return 5u;
     if (entry >= STATE_FIRST && entry < APP_SLOT_FIRST)
         return 6u;
-    if (entry >= APP_SLOT_FIRST && entry < FW_ASSET_FIRST)
+    if (entry >= APP_SLOT_FIRST && entry < EPH_FIRST)
         return 7u;
+    if (entry >= EPH_FIRST && entry < FW_ASSET_FIRST)
+        return 13u;
     if (entry >= FW_ASSET_FIRST && entry < SONIC_FIRST)
         return 9u;
     return 8u;

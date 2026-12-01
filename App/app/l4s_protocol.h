@@ -89,6 +89,8 @@ typedef struct {
     bool local_macro;
 } L4S_State;
 
+/* Shared RF pair application; caller owns the active tracking lifecycle. */
+uint8_t L4S_ApplyTrackingPair(L4S_State *s, L4S_Pair pair);
 void L4S_Init(L4S_State *s, const L4S_Ops *ops);
 void L4S_Tick(L4S_State *s, uint32_t now);
 void L4S_Abort(L4S_State *s, uint8_t reason);

@@ -125,6 +125,24 @@ static size_t snapshot(L4S_State *s, uint8_t *p)
     return L4S_SNAPSHOT_SIZE;
 }
 
+uint8_t L4S_ApplyTrackingPair(L4S_State *s, L4S_Pair pair)
+{
+    /* Hold BOTH legs throughout voice TX and the complete CW message, including gaps. */
+    if (s->store_busy || s->tx_window_open || s->owner || s->ops->tx_state() || !s->ops->can_retune()) return L4S_BUSY;
+    if (pair.rx_hz > UINT32_MAX - 5 || pair.tx_hz > UINT32_MAX - 5) return L4S_RANGE;
+    pair.rx_hz = (pair.rx_hz + 5) / 10 * 10;
+    pair.tx_hz = pair.tx_enabled ? (pair.tx_hz + 5) / 10 * 10 : 0;
+    uint32_t revision = s->applied.revision;
+    if ((int32_t)(pair.revision - revision) <= 0) return L4S_STALE;
+    if (!s->ops->validate_pair(&pair)) return L4S_RANGE;
+    const bool unchanged=s->pair_ready && pair.rx_hz==s->applied.rx_hz &&
+        pair.tx_hz==s->applied.tx_hz && pair.tx_enabled==s->applied.tx_enabled;
+    if (!unchanged && !s->ops->apply_pair(&pair)) return L4S_TX_REJECTED;
+    s->applied = pair; s->pair_ready = true;
+    s->error=0;
+    return L4S_APPLIED;
+}
+
 static uint8_t execute(L4S_State *s, uint16_t cmd, const uint8_t *p, size_t n)
 {
     switch (cmd) {
@@ -193,21 +211,8 @@ static uint8_t execute(L4S_State *s, uint16_t cmd, const uint8_t *p, size_t n)
         L4S_Abort(s, 0); return L4S_APPLIED;
     case L4S_PAIR: {
         if (n != 13 || p[8] > 1) return L4S_BAD_LENGTH;
-        /* Hold BOTH legs throughout voice TX and the complete CW message, including gaps. */
-        if (s->store_busy || s->tx_window_open || s->owner || s->ops->tx_state() || !s->ops->can_retune()) return L4S_BUSY;
         L4S_Pair pair = {L4S_Read32(p), L4S_Read32(p+4), L4S_Read32(p+9), p[8] != 0};
-        if (pair.rx_hz > UINT32_MAX - 5 || pair.tx_hz > UINT32_MAX - 5) return L4S_RANGE;
-        pair.rx_hz = (pair.rx_hz + 5) / 10 * 10;
-        pair.tx_hz = pair.tx_enabled ? (pair.tx_hz + 5) / 10 * 10 : 0;
-        uint32_t revision = s->applied.revision;
-        if ((int32_t)(pair.revision - revision) <= 0) return L4S_STALE;
-        if (!s->ops->validate_pair(&pair)) return L4S_RANGE;
-        const bool unchanged=s->pair_ready && pair.rx_hz==s->applied.rx_hz &&
-            pair.tx_hz==s->applied.tx_hz && pair.tx_enabled==s->applied.tx_enabled;
-        if (!unchanged && !s->ops->apply_pair(&pair)) return L4S_TX_REJECTED;
-        s->applied = pair; s->pair_ready = true;
-        s->error=0;
-        return L4S_APPLIED;
+        return L4S_ApplyTrackingPair(s,pair);
     }
     case L4S_MODE: {
         if (n != 3) return L4S_BAD_LENGTH;

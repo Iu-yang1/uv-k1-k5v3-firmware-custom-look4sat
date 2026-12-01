@@ -367,7 +367,7 @@ void APP_MenuOpen(uint8_t run_slot)
                     number[2] = '\0';
                 }
 
-                UI_PrintStringSmallNormal(number, 2u, 0, fbLine);
+                UI_PrintStringSmallNormal(number, visible_number == 100u ? 0u : 2u, 0, fbLine);
                 app_header_t hdr;
                 APP_SlotInfo(slot, &hdr);
                 app_copy(name, sizeof(name), hdr.name, APP_NAME_LEN);

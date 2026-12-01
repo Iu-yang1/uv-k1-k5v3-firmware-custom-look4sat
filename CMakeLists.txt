@@ -104,6 +104,23 @@ add_subdirectory(App)
 target_link_libraries(${EXE_NAME} Core App)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+option(ENABLE_L4S_RENDER_BANKS "Link L4S cold display pages into external resource banks" ON)
+if(ENABLE_L4S_CONTROL AND ENABLE_FEAT_F4HWN_FW_ASSETS AND ENABLE_FEAT_F4HWN_OVERLAY_APPS AND ENABLE_L4S_RENDER_BANKS)
+    set(L4S_RENDER_GENERATED "${CMAKE_CURRENT_BINARY_DIR}/render-banks/render_assets.c")
+    add_custom_command(
+        OUTPUT "${L4S_RENDER_GENERATED}"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/l4s/build-render-banks.py"
+                --cc "${CMAKE_C_COMPILER}" --objcopy "${CMAKE_OBJCOPY}"
+                --root "${CMAKE_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/render-banks"
+                --out "${L4S_RENDER_GENERATED}"
+        DEPENDS tools/l4s/build-render-banks.py App/ui/l4s_render_bank.c
+                App/ui/l4s_render_bank.ld App/ui/l4s_render.inc App/ui/l4s_render.h
+                App/app/l4s_protocol.h App/app/l4s_settings.h App/app/l4s_store.h
+                App/app/l4s_macros.h App/helper/rssi.h App/fw_code.h App/driver/keyboard.h
+        VERBATIM)
+    target_sources(${EXE_NAME} PRIVATE "${L4S_RENDER_GENERATED}" App/fw_code.c)
+    target_compile_definitions(${EXE_NAME} PRIVATE ENABLE_L4S_RENDER_BANKS)
+endif()
 set(PRINTF_FORMAT_CHECK_ARGS
     --source-root "${CMAKE_SOURCE_DIR}/App"
 )

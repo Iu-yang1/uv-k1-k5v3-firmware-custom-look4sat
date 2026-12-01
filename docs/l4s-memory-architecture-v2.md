@@ -11,7 +11,7 @@ Implemented in this change:
 Remaining:
 - P0: cold strings and menu dispatch optimization based on symbol report; measure each delta with ARM build.
 - P1: 100 physical slots now defined in the firmware, original 64 slot addresses unchanged. RSJ1 extended codes preserve legacy records and reject higher slots in old readers. Launcher and rebuilt FlashMap account for slot 100. Existing 0x0730 queries discover the capacity using APP_ERR_SLOT; external upstream UV Studio may still cap its UI at 64. A local discovery tool is provided; verify hardware and third-party host compatibility before release.
-- P2: extract non-real-time L4S UI/management from resident code, retain all active CAT/PTT/timing logic. Establish explicit UI state/service API and test legacy/native behavior.
+- P2/P3 initial implementation: the L4S status, menu and storage pages are independently linked firmware-bound code banks; load one on demand through a CRC-checked synchronous service ABI in the existing 4 KiB cache. Host renderer runs the same source. CAT/PTT/timing remain resident. Actual ARM link and UI timing/stack validation required; this does not yet implement general third-party FAP2.
 - P2/P3: design extended overlay format with contiguous extents, a preserved V1 header/slot map and explicit loader capability negotiation. 8 KiB must not alias live globals, SPI cache or the stack; measure stack high-water under USB IRQ, CW and overlay entry. Multi-segment code needs validated relocation/link addresses and immutable call gates, not arbitrary jumps into SPI NOR. Do not claim 8 KiB runtime support before those tests.
 
 No physical erase map or bootloader changes in this commit. No runtime stack high-water or hardware tests performed.

@@ -1052,6 +1052,11 @@ static void UART_HandleCommand(uint32_t Port)
             uint32_t ts   = uart_le32(&pUART_Command->Data[2]);
             uint8_t status = (ts != mb_port_timestamp(Port))
                            ? MB_ERR_AUTH : MB_SlotErase(slot);
+#ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
+            if(ts == mb_port_timestamp(Port) && slot != MB_SLOT_BACKUP &&
+               slot == MB_GetRunningSlot())
+                FW_ASSETS_Invalidate();
+#endif
             uart_slot_status(Port,0x0723,slot,status);
             break;
         }

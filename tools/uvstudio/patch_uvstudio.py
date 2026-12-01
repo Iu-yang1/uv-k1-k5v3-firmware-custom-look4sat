@@ -54,6 +54,11 @@ def patch(root):
         "  log(t('fwAssetsWriting'), 'info');",
         "  if (pack.length > info.capacity) throw new Error('Firmware asset capacity exceeded; upgrade running firmware first');\n"
         "  log(t('fwAssetsWriting'), 'info');")
+    source = replace_once(source,
+        "    log(t('slotErasing', slot), 'info');\n    let st = await slotErase(slot, ts);",
+        "    if (assets && assets.length > (await assetInfo(slot)).capacity) "
+        "throw new Error('Firmware asset capacity exceeded; upgrade running firmware first');\n"
+        "    log(t('slotErasing', slot), 'info');\n    let st = await slotErase(slot, ts);")
     path.write_text(source, encoding="utf-8")
     package = root / "js" / "firmware-package.js"
     package.write_text(replace_once(package.read_text(encoding="utf-8"),

@@ -40,4 +40,28 @@ bool L4S_EphDoppler(uint32_t base_hz, int16_t velocity_half_mps,
 /* Quantize the raw target before applying calibration once, then align to 10 Hz. */
 bool L4S_EphTarget(uint32_t base_hz, int32_t offset_hz, int32_t correction_hz,
                    uint16_t step_hz, uint32_t *target_hz);
+/* Read offsets are relative to one bank. Reader returns false on I/O failure. */
+typedef bool (*L4S_EphRead)(void *context, uint32_t offset, void *data, unsigned size);
+typedef struct {
+    uint32_t used, generation;
+    uint16_t count;
+    uint64_t created_ms, valid_until_ms;
+    int32_t latitude_e7, longitude_e7, altitude_m;
+} L4S_EphBank;
+typedef struct {
+    uint32_t norad, rx_base_hz, tx_base_hz, duration_ms, points_offset;
+    uint64_t start_ms;
+    uint16_t count, interval_ms;
+    uint8_t encoding, profile_key[16];
+    char name[17];
+} L4S_EphPass;
+
+#define L4S_EPH_COMMIT_OFFSET 56u
+#define L4S_EPH_COMMITTED 0x54494D43u
+
+bool L4S_EphReadBank(L4S_EphRead, void *, L4S_EphBank *);
+bool L4S_EphReadPass(L4S_EphRead, void *, const L4S_EphBank *,
+                     uint16_t index, L4S_EphPass *);
+bool L4S_EphAtTime(L4S_EphRead, void *, const L4S_EphPass *,
+                   uint64_t utc_ms, L4S_EphPoint *);
 #endif

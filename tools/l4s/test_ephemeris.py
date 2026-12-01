@@ -93,3 +93,64 @@ class EphemerisTest(unittest.TestCase):
         self.assertTrue(f(436795000, 128, -10, 250, c.byref(target)))
         self.assertEqual(target.value, 436795240)
         self.assertFalse(f(436795000, 0, 0, 0, c.byref(target)))
+
+    def test_bank_reader_contract(self):
+        import struct
+        import zlib
+        start = 1800000000000
+
+        class Bank(c.Structure):
+            _fields_ = [("used", c.c_uint32), ("generation", c.c_uint32),
+                        ("count", c.c_uint16), ("created", c.c_uint64),
+                        ("valid_until", c.c_uint64), ("lat", c.c_int32),
+                        ("lon", c.c_int32), ("alt", c.c_int32)]
+
+        class Pass(c.Structure):
+            _fields_ = [(name, c.c_uint32) for name in
+                        ("norad", "rx", "tx", "duration", "points")] + [
+                            ("start", c.c_uint64), ("count", c.c_uint16),
+                            ("interval", c.c_uint16), ("encoding", c.c_uint8),
+                            ("key", c.c_uint8 * 16), ("name", c.c_char * 17)]
+
+        image = bytearray(332)
+        struct.pack_into("<IQHHB3xII16s16sI", image, 256, 27607, start, 2, 5000,
+                         1, 436795000, 145850000, bytes(range(16)), b"SO-50", 5000)
+        struct.pack_into("<hHhhHh", image, 320, -2000, 3590, 100, 2000, 10, 200)
+        struct.pack_into("<IHHIIHHIQQiii", image, 0, 0x3145344c, 1, 256, len(image),
+                         7, 1, 0, zlib.crc32(image[256:]), start, start + 10000,
+                         280000000, 1150000000, 50)
+        struct.pack_into("<II", image, 52, zlib.crc32(image[:52]), 0x54494d43)
+        callback_type = c.CFUNCTYPE(c.c_bool, c.c_void_p, c.c_uint32, c.c_void_p, c.c_uint)
+
+        @callback_type
+        def read(_ctx, offset, dest, length):
+            if offset + length > len(image):
+                return False
+            c.memmove(dest, bytes(image[offset:offset + length]), length)
+            return True
+
+        bank, record, point = Bank(), Pass(), Point()
+        load = self.lib.L4S_EphReadBank
+        load.argtypes = [callback_type, c.c_void_p, c.POINTER(Bank)]
+        load.restype = c.c_bool
+        select = self.lib.L4S_EphReadPass
+        select.argtypes = [callback_type, c.c_void_p, c.POINTER(Bank),
+                           c.c_uint16, c.POINTER(Pass)]
+        select.restype = c.c_bool
+        sample = self.lib.L4S_EphAtTime
+        sample.argtypes = [callback_type, c.c_void_p, c.POINTER(Pass),
+                           c.c_uint64, c.POINTER(Point)]
+        sample.restype = c.c_bool
+        self.assertTrue(load(read, None, c.byref(bank)))
+        self.assertEqual((bank.generation, bank.count, bank.used), (7, 1, 332))
+        self.assertTrue(select(read, None, c.byref(bank), 0, c.byref(record)))
+        self.assertEqual((record.norad, record.name), (27607, b"SO-50"))
+        self.assertTrue(sample(read, None, c.byref(record), start + 2500, c.byref(point)))
+        self.assertEqual((point.velocity, point.az, point.el), (0, 0, 150))
+        self.assertTrue(sample(read, None, c.byref(record), start + 5000, c.byref(point)))
+        self.assertFalse(sample(read, None, c.byref(record), start + 5001, c.byref(point)))
+        image[56] ^= 1
+        self.assertFalse(load(read, None, c.byref(bank)))
+        image[56] ^= 1
+        image[330] ^= 1
+        self.assertFalse(load(read, None, c.byref(bank)))

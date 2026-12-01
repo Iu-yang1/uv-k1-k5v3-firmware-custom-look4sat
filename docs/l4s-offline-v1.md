@@ -20,8 +20,19 @@ Encoding 2: i16 RX Doppler Hz, i16 TX Doppler Hz, then the same angles (8 B).
 Positive range rate means receding; RX correction is negative and TX correction positive.
 Offset encoding is tied to the nominal pair used by the predictor; reject a changed pair or regenerate.
 Use endpoint-inclusive samples. The final record end is start + (count-1)*interval.
-A proposed record header is 64 B, bank header 256 B; the complete on-flash ABI and CRC transaction
-must be finalized together with Android before advertising the capability.
+The bank header is 256 B: magic L4E1 (0), version u16 (4), header size u16 (6),
+used u32 (8), generation u32 (12), record count u16 (16), reserved u16 (18),
+payload CRC32 (20), created UTC ms u64 (24), valid-until UTC ms u64 (32),
+station latitude/longitude in 1e-7 degrees i32 (40/44), altitude m i32 (48),
+header CRC32 over bytes 0..51 (52), commit word CMIT (56), zero padding.
+All integers little endian; CRC is zlib CRC32. The transport must leave the commit word erased until final verification.
+Each 64 B pass header contains NORAD u32 (0), start UTC ms u64 (4), count u16 (12),
+interval ms u16 (14), encoding u8 (16), three reserved bytes, nominal RX/TX u32 (20/24),
+profile key 16 bytes (28), ASCII name 16 bytes (44), actual duration ms u32 (60).
+The final sample may extend past LOS to cover the fractional final interval; it must not extend
+past bank validity. No interpolation outside the actual duration. The reader validates CRC and
+record geometry before selection; point angles are validated when read.
+The physical bank upload/commit state machine is not yet implemented.
 Clock starts invalid after reset; synchronize UTC, accumulate unsigned TIM2 deltas, poll before each wrap.
 No persistent clock validity or unconditional extrapolation beyond the pass.
 

@@ -13,7 +13,6 @@ typedef struct {
     void (*large)(const char *,uint8_t,uint8_t,uint8_t,uint8_t);
     void (*blit)(void);
     int (*format)(char *,size_t,const char *,...);
-    void (*menu_value)(const L4S_MenuState *,unsigned,char *,unsigned);
     uint16_t (*tone_value)(uint8_t);
     void (*format_tone)(uint16_t,char *,unsigned);
 } L4S_RenderOps;

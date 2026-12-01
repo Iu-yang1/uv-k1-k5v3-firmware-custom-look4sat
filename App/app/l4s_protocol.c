@@ -25,8 +25,9 @@ size_t L4S_EncodeFrame(const uint8_t *body, size_t n, uint8_t *frame)
 {
     if (n > L4S_MAX_BODY) return 0;
     frame[0] = 0xab; frame[1] = 0xcd; L4S_Write16(frame + 2, n);
-    memcpy(frame + 4, body, n);
-    L4S_Write16(frame + 4 + n, L4S_Crc(body, n));
+    /* Exact in-place input is supported, with CRC calculated before masking. */
+    if (body != frame + 4) memcpy(frame + 4, body, n);
+    L4S_Write16(frame + 4 + n, L4S_Crc(frame + 4, n));
     for (size_t i = 0; i < n + 2; ++i) frame[4 + i] ^= mask[i % 16];
     frame[n + 6] = 0xdc; frame[n + 7] = 0xba;
     return n + 8;

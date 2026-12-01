@@ -557,9 +557,10 @@ bool L4S_HandleUart(uint32_t port, const uint8_t *body, size_t size)
     }
     if (port!=UART_PORT_VCP) return true;
     L4S_ControlTick();
-    uint8_t reply[L4S_MAX_BODY];
-    static uint8_t frame[L4S_MAX_BODY+8];
-    size_t n=L4S_Handle(&state,body,size,millis(),reply);
-    if (n && !cdc_acm_l4s_reply(frame,L4S_EncodeFrame(reply,n,frame)))state.reply_drops++;
+    /* Encode directly in the final frame. The endpoint driver owns its
+     * asynchronous copy; no persistent intermediate frame is required. */
+    uint8_t frame[L4S_MAX_BODY+8];
+    size_t n=L4S_Handle(&state,body,size,millis(),frame+4);
+    if (n && !cdc_acm_l4s_reply(frame,L4S_EncodeFrame(frame+4,n,frame)))state.reply_drops++;
     return true;
 }

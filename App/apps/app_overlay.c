@@ -155,9 +155,11 @@ static struct {
     /* Hand-off mailbox (RAM only): the slot to launch next, plus one (0 =
      * none); the message, its length and the sender's slot; whether the
      * running app was launched by a hand-off it has not read yet. */
+#ifdef ENABLE_OVERLAY_HANDOFF
     uint8_t handoff_next;
     uint8_t handoff_len;   /* never above APP_HANDOFF_MAX */
     bool    handoff_unread;
+#endif
     /* Resume journal: read at power-on (off until then, or for good when its
      * register is locked); a staged config not logged yet. Kept below offset
      * 32, where a byte field costs one load. */
@@ -174,15 +176,19 @@ static struct {
 #endif
     uint16_t journal_off;  /* next free byte of the journal */
     uint32_t journal_tick; /* when the last config was logged */
-    uint8_t handoff_resume; /* slot + 1 whose next launch gets the message back */
     uint8_t cfg_buf[APP_CONFIG_PROXY_MAX];
+#ifdef ENABLE_OVERLAY_HANDOFF
+    uint8_t handoff_resume;
     /* The sender then the message: one block for the resume journal. */
     uint8_t handoff_from;
     uint8_t handoff_buf[APP_HANDOFF_MAX];
+#endif
 } app_state;
+#ifdef ENABLE_OVERLAY_HANDOFF
 _Static_assert(offsetof(__typeof__(app_state), handoff_buf) ==
                offsetof(__typeof__(app_state), handoff_from) + 1u,
                "the journal logs the hand-off sender and message as one block");
+#endif
 
 /* A staged VFO or memory makes the Apps menu return to main (app_menu.c). */
 bool gAppVfoExit;
@@ -1818,7 +1824,9 @@ uint8_t APP_ResumeOverlay(void)
      * ends the log: the one before still counts, and the next write erases
      * first. */
     uint8_t slot = APP_JOURNAL_IDLE;
+#ifdef ENABLE_OVERLAY_HANDOFF
     uint8_t hand = 0;                           /* slot + 1 of a hand-off launch */
+#endif
     while (off + 4u <= PY25Q16_SECURITY_SIZE) {
         const uint16_t left = PY25Q16_SECURITY_SIZE - off;
         PY25Q16_Security(PY25Q16_SEC_READ, APP_JOURNAL_BASE + off, rec,
@@ -1840,16 +1848,20 @@ uint8_t APP_ResumeOverlay(void)
         bool handoff;
         const uint8_t decoded = app_journal_decode(rec[0], &handoff);
         if (handoff) {
-            const uint8_t n = len <= 1u + APP_HANDOFF_MAX ? len : 1u + APP_HANDOFF_MAX;
             slot = decoded;
-            hand = (uint8_t)(slot + 1u);
             app_state.cfg_len = 0;
+#ifdef ENABLE_OVERLAY_HANDOFF
+            const uint8_t n = len <= 1u + APP_HANDOFF_MAX ? len : 1u + APP_HANDOFF_MAX;
+            hand = (uint8_t)(slot + 1u);
             memcpy(&app_state.handoff_from, rec + 2u, n);    /* sender, message */
             app_state.handoff_len = n ? (uint8_t)(n - 1u) : 0u;
+#endif
             continue;
         }
+#ifdef ENABLE_OVERLAY_HANDOFF
         if (decoded != slot)
             hand = 0;                           /* another run: no message */
+#endif
         slot = decoded;
         app_state.cfg_len = len;
         memcpy(app_state.cfg_buf, rec + 2u, len);
@@ -1875,7 +1887,9 @@ uint8_t APP_ResumeOverlay(void)
     app_journal_write(APP_JOURNAL_IDLE, app_state.cfg_buf, 0u, 0u);
     if (!valid)
         return 0xFFu;
+#ifdef ENABLE_OVERLAY_HANDOFF
     app_state.handoff_resume = hand;
+#endif
     return slot;
 }
 

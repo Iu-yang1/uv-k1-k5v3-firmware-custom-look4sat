@@ -15,7 +15,7 @@ extern const FW_CodeImage l4s_render_images[L4S_RENDER_COUNT];
 static const L4S_RenderOps render_ops = {
     .clear=UI_DisplayClear, .small=UI_PrintStringSmallNormal,
     .large=UI_PrintString, .blit=ST7565_BlitFullScreen,
-    .format=snprintf_, .menu_value=L4S_MenuValue,
+    .format=snprintf_,
     .tone_value=L4S_CtcssValue, .format_tone=L4S_FormatTone
 };
 

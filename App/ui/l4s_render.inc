@@ -3,6 +3,15 @@
 #include "helper/rssi.h"
 
 #if !defined(L4S_RENDER_PAGE) || L4S_RENDER_PAGE == 1
+#define L4S_MENU_DECL static void render_menu_value(const L4S_RenderOps *o,const L4S_MenuState *m,unsigned item,char *text,unsigned size)
+#define L4S_MENU_FORMAT o->format
+#define L4S_MENU_TONE_FORMAT o->format_tone
+#define L4S_MENU_TONE_VALUE o->tone_value
+#include "app/l4s_menu_value.inc"
+#undef L4S_MENU_DECL
+#undef L4S_MENU_FORMAT
+#undef L4S_MENU_TONE_FORMAT
+#undef L4S_MENU_TONE_VALUE
 static void render_menu(const L4S_RenderContext *c)
 {
     const L4S_State *s=c->state;
@@ -15,7 +24,7 @@ static void render_menu(const L4S_RenderContext *c)
     const unsigned first=page>L4S_MENU_ITEMS-5 ? L4S_MENU_ITEMS-5 : page;
     for(unsigned row=1;row<=5;row++) {
         const unsigned item=first+row-1;
-        o->menu_value(menu,item,value,sizeof(value));
+        render_menu_value(o,menu,item,value,sizeof(value));
         o->format(text,sizeof(text),"%c %s",item==menu->index ? (menu->editing ? '*' : '>') : ' ',value);
         o->small(text,0,0,row);
     }

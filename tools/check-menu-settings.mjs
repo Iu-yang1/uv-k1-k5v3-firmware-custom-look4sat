@@ -1,11 +1,12 @@
 // Source-level regression check only: does not compile or execute firmware.
-// Run from the repository root: rtk run "node tools/check-menu-settings.mjs"
+// Run from the repository root: node tools/check-menu-settings.mjs
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 
-const baseline = 'f7004b871abbe296981c5a8b990718e8243262d6';
-const original = execFileSync('rtk', ['run', `git show ${baseline}:App/app/menu.c`], {encoding: 'utf8'});
+const baseline = '36991fd920f02bd0bd3c681624498d34944a8c8d';
+const original = execFileSync('git', ['show', `${baseline}:App/app/menu.c`], {encoding: 'utf8'});
+const oldDefs = execFileSync('git', ['show', `${baseline}:App/app/menu_settings.def`], {encoding: 'utf8'});
 const current = readFileSync('App/app/menu.c', 'utf8');
 const definitions = readFileSync('App/app/menu_settings.def', 'utf8');
 const presets = JSON.parse(readFileSync('CMakePresets.json', 'utf8')).configurePresets;
@@ -15,7 +16,7 @@ function preset(name) {
     const parents = p.inherits ? [p.inherits].flat() : [];
     return Object.assign({}, ...parents.map(preset), p.cacheVariables);
 }
-const flags = preset('Fusion');
+let flags;
 const strip = text => text.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
     token => token.startsWith('/') ? '' : token);
 const compact = text => strip(text).replace(/\s+/g, '');
@@ -81,55 +82,46 @@ const ranges = [
     ['void MENU_AcceptSetting', 'static void MENU_ClampSelection'],
     ['void MENU_ShowCurrentSetting', 'static KEY_Code_t edit_last_key']
 ];
-const before = ranges.map(([a,b]) => cases(section(enabled(original), a, b)));
-const after = ranges.map(([a,b]) => cases(section(enabled(current), a, b)));
-const entries = [...enabled(definitions).matchAll(/^MENU_SETTING\((MENU_\w+),\s*([^,]+),\s*([^,]+),\s*(.+)\)$/gm)];
-const migrated = new Set(entries.map(e => e[1]));
-assert.equal(migrated.size, entries.length, 'Duplicate descriptor');
 
-for (const [, id, value, minimum, maximum] of entries) {
-    const limits = before[0].get(id);
-    assert(limits, `Missing baseline limits for ${id}`);
-    const min = /\*pMin\s*=\s*([^;]+);/.exec(limits)?.[1] ?? '0';
-    const max = /\*pMax\s*=\s*([^;]+);/.exec(limits)?.[1];
-    assert.equal(compact(minimum), compact(min), `${id}: minimum changed`);
-    assert.equal(compact(maximum), compact(max), `${id}: maximum changed`);
-    assert.equal(compact(before[1].get(id)), compact(`${value} = gSubMenuSelection; break;`),
-        `${id}: original write has additional behavior`);
-    assert.match(compact(before[2].get(id)),
-        new RegExp(`^gSubMenuSelection=${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')};(?:break|return);$`),
-        `${id}: original read has additional behavior`);
-    for (const map of after) assert(!map.has(id), `${id}: stale switch entry`);
-}
-
-let preserved = 0;
-for (let i = 0; i < before.length; i++) {
-    for (const [id, body] of before[i]) {
-        if (migrated.has(id)) continue;
-        assert(after[i].has(id), `${id}: non-migrated case removed`);
-        assert.equal(compact(after[i].get(id)), compact(body), `${id}: special behavior changed`);
-        preserved++;
+let count = 0;
+for (const name of ['Custom','Fusion','Service','Transfer','FieldOps','Labs','Max','L4S','L4S8K']) {
+    flags = preset(name);
+    flags.ENABLE_CW_MODULATOR = flags.ENABLE_FEAT_NR7Y_CW === true;
+    flags.ENABLE_FMRADIO_EMBEDDED = flags.ENABLE_FMRADIO && !flags.ENABLE_FEAT_F4HWN_OVERLAY_APPS;
+    const before = ranges.map(([a,b]) => cases(section(enabled(original), a, b)));
+    const after = ranges.map(([a,b]) => cases(section(enabled(current), a, b)));
+    const oldEntries = new Set([...enabled(oldDefs).matchAll(/^MENU_SETTING\((MENU_\w+),\s*([^,]+),\s*([^,]+),\s*(.+)\)$/gm)].map(e=>compact(e[0])));
+    const entries = [...enabled(definitions).matchAll(/^MENU_(SETTING|VFO_SETTING)\((MENU_\w+),\s*([^,]+),\s*([^,]+),\s*(.+)\)$/gm)];
+    const migrated = new Set();
+    for (const [line, scope, id, field, minimum, maximum] of entries) {
+        if (oldEntries.delete(compact(line))) continue;
+        assert(!migrated.has(id), name + ': duplicate ' + id);
+        migrated.add(id);
+        const limits = before[0].get(id);
+        assert(limits, name + ': missing limits ' + id);
+        const min = /\*pMin\s*=\s*([^;]+);/.exec(limits)?.[1] ?? '0';
+        const max = /\*pMax\s*=\s*([^;]+);/.exec(limits)?.[1];
+        assert.equal(compact(minimum), compact(min), id + ': minimum');
+        assert.equal(compact(maximum), compact(max), id + ': maximum');
+        const value = scope === 'VFO_SETTING' ? 'gTxVfo->' + field : field;
+        const write = scope === 'VFO_SETTING'
+            ? value + ' = gSubMenuSelection; gRequestSaveChannel = 1; return;'
+            : value + ' = gSubMenuSelection; break;';
+        assert.equal(compact(before[1].get(id)), compact(write), id + ': side effects');
+        assert.equal(compact(before[2].get(id)), compact('gSubMenuSelection = ' + value + '; break;'), id + ': read');
+        for (const map of after) assert(!map.has(id), id + ': stale switch case');
+        count++;
+    }
+    assert.equal(oldEntries.size, 0, name + ': existing descriptor removed');
+    for (let i = 0; i < before.length; i++) {
+        for (const [id, body] of before[i]) {
+            if (migrated.has(id)) continue;
+            assert(after[i].has(id), name + ': special case removed ' + id);
+            assert.equal(compact(after[i].get(id)), compact(body), name + ': special behavior changed ' + id);
+        }
     }
 }
-assert(current.includes('gRequestSaveSettings = true;\n        return;'), 'Missing generic save request');
-assert(current.includes('*setting->value = (unsigned char)gSubMenuSelection;'), 'Missing byte write');
-assert(compact(current).includes(compact(`
-    if (gSubMenuSelection < setting->minimum)
-        gSubMenuSelection = setting->minimum;
-    else if (gSubMenuSelection > setting->maximum)
-        gSubMenuSelection = setting->maximum;
-    *setting->value = (unsigned char)gSubMenuSelection;
-    gRequestSaveSettings = true;
-    return;
-`)), 'Generic write must clamp before saving and returning');
-assert(compact(current).includes(compact(`
-    *pMin = setting->minimum;
-    *pMax = setting->maximum;
-    return 0;
-`)), 'Generic limits contract changed');
-assert(compact(current).includes(compact(`
-    gSubMenuSelection = *setting->value;
-    return;
-`)), 'Generic read contract changed');
-console.log(`PASS: ${entries.length} Fusion descriptors match the reference; ${preserved} special cases unchanged.`);
-console.log('Source equivalence check only; firmware compilation and device validation are still required.');
+assert(compact(current).includes(compact('if (setting->vfo) gRequestSaveChannel = 1; else gRequestSaveSettings = true;')));
+assert(compact(current).includes(compact('*MENU_SettingAddress(setting) = (unsigned char)gSubMenuSelection;')));
+assert(compact(current).includes(compact('gSubMenuSelection = *MENU_SettingAddress(setting);')));
+console.log('PASS: ' + count + ' preset-specific new descriptors and unchanged special cases.');

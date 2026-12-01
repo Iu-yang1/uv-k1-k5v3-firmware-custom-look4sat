@@ -250,10 +250,13 @@ typedef struct {
     uint8_t maximum;
     bool vfo;
 } MenuSetting;
+#if UINTPTR_MAX == UINT32_MAX
+_Static_assert(sizeof(MenuSetting) == 8u, "menu descriptor must remain compact");
+#endif
 
 static const MenuSetting gMenuSettings[] = {
-#define MENU_SETTING(id, value, minimum, maximum) \
-    { { .value = (unsigned char *)&(value) }, (id), (minimum), (maximum), false },
+#define MENU_SETTING(id, object, minimum, maximum) \
+    { { .value = (unsigned char *)&(object) }, (id), (minimum), (maximum), false },
 #define MENU_VFO_SETTING(id, field, minimum, maximum) \
     { { .offset = offsetof(VFO_Info_t, field) }, (id), (minimum), (maximum), true },
 #include "menu_settings.def"

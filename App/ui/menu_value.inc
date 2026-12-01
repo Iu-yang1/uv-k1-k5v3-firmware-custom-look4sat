@@ -10,7 +10,6 @@ static void menu_value_render(const MenuValueContext *c)
             c->format(c->text, 64, "%d", c->value);
             break;
 
-
         case MV_ABR:
         case MV_AUTOLK:
         case MV_TOT:
@@ -45,15 +44,12 @@ static void menu_value_render(const MenuValueContext *c)
             break;
         }
 
-
         case MV_SAVE:
             if (c->value == 0)
                 c->format(c->text, 64, "%s", c->off);
             else
                 c->format(c->text, 64, "1:%u", c->value);
             break;
-
-
 
         case MV_SC_REV:
             if(c->value == 0)
@@ -76,14 +72,12 @@ static void menu_value_render(const MenuValueContext *c)
             }
             break;
 
-
         case MV_RP_STE:
             if (c->value == 0)
                 c->format(c->text, 64, "%s", c->off);
             else
                 c->format(c->text, 64, "%u*100ms", c->value);
             break;
-
 
         case MV_D_HOLD:
             c->format(c->text, 64, "%ds", c->value);
@@ -93,42 +87,36 @@ static void menu_value_render(const MenuValueContext *c)
             c->format(c->text, 64, "%d*10ms", c->value);
             break;
 
+        case MV_CW_FREQ:
+            c->format(c->text, 64, "Tone\n%d Hz", 450 + c->value * 50);
+            break;
 
+        case MV_CW_SIDETONE_LEVEL:
+            if (c->value == 0)
+                c->format(c->text, 64, "%s", "Tone vol\nOFF");
+            else
+                c->format(c->text, 64, "Tone vol\n%u", c->value);
+            break;
 
+        case MV_CW_KEY_WPM:
+            c->format(c->text, 64, "%d WPM", c->value);
+            break;
 
-		case MV_CW_FREQ:
-			c->format(c->text, 64, "Tone\n%d Hz", 450 + c->value * 50);
-			break;
+        case MV_CW_BKIN:
+            c->format(c->text, 64, "Break-In\n%s", c->value ? "ON" : "OFF");
+            break;
 
-		case MV_CW_SIDETONE_LEVEL:
-			if (c->value == 0)
-				c->format(c->text, 64, "%s", "Tone vol\nOFF");
-			else
-				c->format(c->text, 64, "Tone vol\n%u", c->value);
-			break;
+        case MV_CW_HANG:
+            c->format(c->text, 64, "Hang\n%d ms", c->value * 10);
+            break;
 
+        case MV_CW_MSG_REPEAT:
+            c->format(c->text, 64, "%d s", c->value);
+            break;
 
-		case MV_CW_KEY_WPM:
-			c->format(c->text, 64, "%d WPM", c->value);
-			break;
-
-
-		case MV_CW_BKIN:
-			c->format(c->text, 64, "Break-In\n%s", c->value ? "ON" : "OFF");
-			break;
-
-		case MV_CW_HANG:
-			c->format(c->text, 64, "Hang\n%d ms", c->value * 10);
-			break;
-
-		case MV_CW_MSG_REPEAT:
-			c->format(c->text, 64, "%d s", c->value);
-			break;
-
-		case MV_CW_ROGER_DITS:
-			c->format(c->text, 64, "Dah\n%d dits", c->value);
-			break;
-
+        case MV_CW_ROGER_DITS:
+            c->format(c->text, 64, "Dah\n%d dits", c->value);
+            break;
 
         case MV_SET_OFF:
             if(c->value == 0)

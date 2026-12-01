@@ -1246,8 +1246,6 @@ void UI_DisplayMenu(void)
 
 
 
-#if defined(ENABLE_FEAT_F4HWN) && defined(ENABLE_FEAT_F4HWN_LOGO_SAV)
-#endif
 
         case MENU_MEM_CH:
         case MENU_1_CALL:
@@ -1383,9 +1381,6 @@ void UI_DisplayMenu(void)
             break;
         }
 
-#ifdef ENABLE_DTMF_CALLING
-
-#endif
 #ifdef ENABLE_DTMF_CALLING
         case MENU_D_LIST:
             gIsDtmfContactValid = DTMF_GetContact((int)gSubMenuSelection - 1, Contact);
@@ -1641,8 +1636,6 @@ void UI_DisplayMenu(void)
 			break;
 
 #endif
-#ifdef ENABLE_FEAT_F4HWN_SLEEP
-#endif
 
 #ifdef ENABLE_FEAT_F4HWN
 
@@ -1688,8 +1681,6 @@ void UI_DisplayMenu(void)
                 break;
         #endif
 
-        #ifdef ENABLE_FEAT_F4HWN_SCAN_FASTER
-        #endif
 
         #ifdef ENABLE_FEAT_F4HWN_AUDIO
             case MENU_SET_AUD:
@@ -1716,8 +1707,6 @@ void UI_DisplayMenu(void)
                 break;
         #endif
 
-        #ifdef ENABLE_FEAT_F4HWN_NARROWER
-        #endif
 
         #ifdef ENABLE_FEAT_F4HWN_VOL
             case MENU_SET_VOL:

@@ -19,10 +19,6 @@
 
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
 
-#if defined(ENABLE_OVERLAY_RX_AUDIO) && defined(ENABLE_OVERLAY_HANDOFF)
-#define APP_FULL_API3
-#endif
-
 #include <string.h>
 #include <stddef.h>   /* offsetof */
 #include "py32f0xx.h"
@@ -47,6 +43,9 @@
 #ifdef ENABLE_L4S_CONTROL
 #include "app/l4s_control.h"
 #include "app/cwkeyer.h"
+#define APP_RESIDENT_API_LEVEL APP_API_L4S
+#else
+#define APP_RESIDENT_API_LEVEL APP_API_UPSTREAM
 #endif
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
 #include "app/rxtx_log.h"
@@ -68,7 +67,7 @@
 #include "version.h"
 #include "stack_usage.h"
 #endif
-#if defined(ENABLE_USB) && defined(APP_FULL_API3)
+#ifdef ENABLE_USB
 #define APP_SERIAL 1
 #include "app/uart.h"
 #include "driver/vcp.h"
@@ -100,6 +99,13 @@ _Static_assert(APP_SCREEN_SAVE_LEN == sizeof(gStatusLine) + sizeof(gFrameBuffer)
                "the saved screen is the status line plus the frame buffer");
 _Static_assert(APP_SLOT_BASE(APP_SLOT_COUNT) <= 0x001DE000u,
                "overlay app slots overlap the Sonic 4K reserve");
+#ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
+/* The app region may grow up to 100 slots; the firmware asset zones follow. */
+#define APP_SLOT_CEILING 100u
+_Static_assert(APP_SLOT_COUNT <= APP_SLOT_CEILING &&
+               APP_SLOT_BASE(APP_SLOT_CEILING) <= MB_ASSET_REGION_BASE,
+               "overlay app slots overlap the firmware assets");
+#endif
 
 enum {
     APP_AVAILABLE_CAPS = APP_CAP_CFG_PROXY
@@ -128,9 +134,7 @@ static struct {
     uint16_t asset_size;
     uint16_t cfg_target_offset;
     uint32_t cfg_target_magic;
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_BEAM
-    uint16_t beam_pending_channel;
-#endif
+    uint16_t pending_channel;
     uint8_t run_slot;
     uint8_t cfg_len;       /* staged length; 0 = nothing to commit */
     uint8_t cfg_target_slot;
@@ -141,21 +145,21 @@ static struct {
 #ifdef ENABLE_FMRADIO
     bool fm_dirty;
 #endif
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_BEAM
-    bool beam_dirty;
-#endif
+    uint8_t pending_kind;  /* 0 = none, 1 = BEAM/VFO, 2 = memory */
     bool shortcuts_cached;
     uint8_t shortcut_slots[APP_SHORTCUT_COUNT];   /* per position, 0xFF = none */
     uint8_t slot_revision;
     /* Hand-off mailbox (RAM only): the slot to launch next, plus one (0 =
      * none); the message, its length and the sender's slot; whether the
      * running app was launched by a hand-off it has not read yet. */
-#ifdef ENABLE_OVERLAY_HANDOFF
     uint8_t handoff_next;
-    uint8_t handoff_from;
     uint8_t handoff_len;   /* never above APP_HANDOFF_MAX */
     bool    handoff_unread;
-#endif
+    /* Resume journal: read at power-on (off until then, or for good when its
+     * register is locked); a staged config not logged yet. Kept below offset
+     * 32, where a byte field costs one load. */
+    bool    journal_ready;
+    bool    journal_pending;
 #ifdef APP_SERIAL
     /* USB serial port: the receive total at the app's read position, the
      * events serial_ctl has not reported yet, the host configuration count it
@@ -165,13 +169,19 @@ static struct {
     uint8_t  serial_enum;
     bool     serial_used;
 #endif
+    uint16_t journal_off;  /* next free byte of the journal */
+    uint32_t journal_tick; /* when the last config was logged */
+    uint8_t handoff_resume; /* slot + 1 whose next launch gets the message back */
     uint8_t cfg_buf[APP_CONFIG_PROXY_MAX];
-#ifdef ENABLE_OVERLAY_HANDOFF
+    /* The sender then the message: one block for the resume journal. */
+    uint8_t handoff_from;
     uint8_t handoff_buf[APP_HANDOFF_MAX];
-#endif
 } app_state;
+_Static_assert(offsetof(__typeof__(app_state), handoff_buf) ==
+               offsetof(__typeof__(app_state), handoff_from) + 1u,
+               "the journal logs the hand-off sender and message as one block");
 
-/* vfo_stage: the Apps menu hands back to the main screen (app_menu.c). */
+/* A staged VFO or memory makes the Apps menu return to main (app_menu.c). */
 bool gAppVfoExit;
 
 /* ---- ABI wrappers: the few resident calls that are not a direct signature match ---- */
@@ -187,6 +197,8 @@ static void app_backlight_update(void)
     APP_ModalBacklightTick(app_state.allow_screen_saver);
 }
 
+static void app_journal_config(void);
+
 static uint8_t app_get_key(void)
 {
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
@@ -194,6 +206,8 @@ static uint8_t app_get_key(void)
      * injection alive while an app owns the foreground loop. */
     K5VIEWER_ParseInput();
 #endif
+    /* Every app polls keys: log a config cfg_save held back (see below). */
+    app_journal_config();
     const KEY_Code_t key = KEYBOARD_GetKey();
 
     if (app_state.screen_saver_wake) {
@@ -294,6 +308,7 @@ static uint16_t app_serial_read(uint8_t port, void *buf, uint16_t len)
     /* From the command parser's own read index, so the bytes an app consumed
      * are never parsed as commands once the main loop resumes. */
     const uint8_t w = (uint8_t)VCP_RxBufPointer;
+    __COMPILER_BARRIER();   // ISR-filled ring: read the bytes after w
     uint8_t r = (uint8_t)VCP_ReadIndex;
     uint8_t *p = buf;
     uint16_t n = 0;
@@ -489,7 +504,7 @@ static uint16_t app_beam_save(const app_beam_channel_t *in)
 
     /* Only one external-flash write can be deferred per app run.  Preserve the
        first successfully received channel if an older app tries to queue more. */
-    if (app_state.beam_dirty)
+    if (app_state.pending_kind)
         return 0xFFFFu;
 
     uint16_t channel = MR_CHANNEL_FIRST;
@@ -502,8 +517,8 @@ static uint16_t app_beam_save(const app_beam_channel_t *in)
        sector-cache RAM.  Keep the pointer-free payload separate from the radio
        VFO: app_beam_prepare() may reuse that VFO before the app returns. */
     memcpy(&app_beam_pending, in, sizeof(app_beam_pending));
-    app_state.beam_pending_channel = channel;
-    app_state.beam_dirty = true;
+    app_state.pending_channel = channel;
+    app_state.pending_kind = 1u;
     return channel;
 }
 
@@ -511,13 +526,13 @@ static uint16_t app_beam_save(const app_beam_channel_t *in)
  * frequency channel) instead of the first free memory. */
 static bool app_vfo_stage(const app_beam_channel_t *in)
 {
-    if (in == NULL || app_state.beam_dirty)
+    if (in == NULL || app_state.pending_kind)
         return false;
     if (RX_freq_check(in->rx_frequency))       /* the radio's RX range, as the keypad */
         return false;
     memcpy(&app_beam_pending, in, sizeof(app_beam_pending));
-    app_state.beam_pending_channel = FREQ_CHANNEL_FIRST + FREQUENCY_GetBand(in->rx_frequency);
-    app_state.beam_dirty = true;
+    app_state.pending_channel = FREQ_CHANNEL_FIRST + FREQUENCY_GetBand(in->rx_frequency);
+    app_state.pending_kind = 1u;
     gAppVfoExit = true;
     return true;
 }
@@ -526,11 +541,11 @@ static bool app_vfo_stage(const app_beam_channel_t *in)
  * from the PY25Q16 sector cache. */
 static void app_beam_commit(void)
 {
-    if (!app_state.beam_dirty)
+    if (app_state.pending_kind != 1u)
         return;
-    app_state.beam_dirty = false;
+    app_state.pending_kind = 0u;
 
-    const uint16_t channel = app_state.beam_pending_channel;
+    const uint16_t channel = app_state.pending_channel;
 
     /* The overlay has returned, so the temporary radio VFO is now free to
        become the channel-save staging object. */
@@ -580,6 +595,99 @@ static void app_beam_draw(const char *status)
 }
 #endif
 
+/* ---- API level 4: memory channels and scan lists ----
+ * One operation-based service is sufficient for enumeration, compact reads,
+ * list names and deferred selection. External-flash writes remain deferred
+ * until the overlay code no longer occupies the PY25Q16 sector cache. */
+
+_Static_assert(APP_MR_COUNT == MR_CHANNELS_MAX &&
+               APP_MR_LISTS == MR_CHANNELS_LIST &&
+               APP_MR_EVERY == SCAN_LIST_MODE_ALL,
+               "overlay memory API must match the resident scan-list layout");
+
+static int app_mr_read(uint16_t ch, app_mr_channel_t *out)
+{
+    if (!IS_MR_CHANNEL(ch))
+        return APP_MR_INVALID;
+
+    const ChannelAttributes_t *const att = MR_GetChannelAttributes(ch);
+    if (att == NULL || att->band > BAND7_470MHz)
+        return APP_MR_INVALID;
+
+    const uint32_t frequency = SETTINGS_FetchChannelFrequency(ch);
+    if (frequency == 0u || frequency == UINT32_MAX)
+        return APP_MR_INVALID;
+
+    if (out != NULL) {
+        out->rx_frequency = frequency;
+        SETTINGS_FetchChannelName(out->name, ch);
+    }
+
+    const uint8_t list = att->scanlist;
+    return list <= APP_MR_EVERY ? list : 0;
+}
+
+static int app_mr(uint8_t op, uint16_t index, void *out)
+{
+    if (op == APP_MR_READ) {
+        return app_mr_read(index, out);
+    }
+
+    if (op == APP_MR_LIST_NAME) {
+        if (index < 1u || index > APP_MR_LISTS)
+            return APP_MR_INVALID;
+
+        const char *const name = gListName[index - 1u];
+        uint8_t n = 0;
+        while (n < sizeof(gListName[0]) && name[n] >= 32 && name[n] < 127)
+            n++;
+        while (n && name[n - 1u] == ' ')
+            n--;
+        if (out != NULL) {
+            memcpy(out, name, n);
+            ((char *)out)[n] = '\0';
+        }
+        return n;
+    }
+
+    if (op == APP_MR_STAGE) {
+        if (app_state.pending_kind)
+            return APP_MR_INVALID;
+        const int status = app_mr_read(index, NULL);
+        if (status < 0)
+            return status;
+        app_state.pending_channel = index;
+        app_state.pending_kind = 2u;
+        gAppVfoExit = true;
+        return 0;
+    }
+
+    return APP_MR_INVALID;
+}
+
+/* Apply APP_MR_STAGE as channelMove() does for a channel number typed on the
+ * keypad, after the overlay has returned. */
+static void app_mr_commit(void)
+{
+    if (app_state.pending_kind != 2u)
+        return;
+
+    const uint16_t ch = app_state.pending_channel;
+    const uint8_t vfo = gEeprom.TX_VFO;
+    app_state.pending_kind = 0u;
+    gEeprom.MrChannel[vfo] = ch;
+    gEeprom.ScreenChannel[vfo] = ch;
+#ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
+    gRemoveOffset = false;
+    gPowerHigh = false;
+#endif
+    RADIO_ConfigureChannel(vfo, VFO_CONFIGURE_RELOAD);
+    SETTINGS_SaveVfoIndices();
+    /* RADIO_ConfigureChannel() reloads the VFO state but does not apply it to
+     * the BK4829, so request the normal main-loop hardware reconfiguration. */
+    gFlagReconfigureVfos = true;
+}
+
 /* ---- radio wrappers ---- */
 static int16_t  app_rssi_dbm(void)     { return BK4819_GetRSSI_dBm() + dBmCorrTable[gRxVfo->Band]; }
 static uint16_t app_bk_read(uint8_t r) { return BK4819_ReadRegister((BK4819_REGISTER_t)r); }
@@ -595,10 +703,11 @@ static uint32_t app_rx_freq(void)      { return gRxVfo->pRX->Frequency; }
  * reads flash at launch (ReadBuffer bypasses the overlay cache). cfg_save only stages
  * into RAM - the app runs from the sector cache, so it cannot write flash itself; the
  * loader commits the staged bytes to flash after the app returns (RMW preserves the
- * slot header), tagged with the app's name. Updating an app erases its slot: the
- * tagged config is kept across that erase and handed back to the app of that name
- * only, so an update keeps the app's settings while another app installed in the
- * slot starts from its own defaults. */
+ * slot header), tagged with the app's name. A change is also logged in the resume
+ * journal (below), which survives the radio being switched off in the app.
+ * Updating an app erases its slot: the tagged config is kept across that erase and
+ * handed back to the app of that name only, so an update keeps the app's settings
+ * while another app installed in the slot starts from its own defaults. */
 #define APP_CFG_OFFSET  0x40u    /* config area within the header sector */
 #define APP_CFG_OWNER   0x50u    /* name of the app the config belongs to */
 
@@ -642,13 +751,91 @@ static void app_cfg_save(const uint8_t *buf, uint8_t len)
     } else if (len > APP_CONFIG_LOCAL_MAX) {
         len = APP_CONFIG_LOCAL_MAX;
     }
+    if (len == app_state.cfg_len && !memcmp(app_state.cfg_buf, buf, len))
+        return;                /* already staged as is */
     memcpy(app_state.cfg_buf, buf, len);
     app_state.cfg_len = len;   /* mark dirty; the loader commits after the app returns */
+    app_state.journal_pending = true;
+    app_journal_config();
 }
 
 _Static_assert(APP_CFG_OFFSET + APP_CONFIG_LOCAL_MAX <= APP_CFG_OWNER &&
                APP_CFG_OWNER + APP_NAME_LEN <= APP_ASSET_OFFSET,
                "config area overlaps its owner tag or the assets");
+
+/* ---- resume journal ----
+ * Security register 1 of the PY25Q16 logs the state of the apps, so that a
+ * radio switched off inside an app (the power switch cuts the supply) comes
+ * back in it with its settings. Erasing and programming that register bypass
+ * the sector cache, so they are allowed while the app runs from it.
+ * The register starts with APP_JOURNAL_MAGIC; one that is neither blank nor
+ * signed holds data that is not ours (the datasheet meant these registers for
+ * security information) and is never erased or written.
+ * A record is the state: slot of the running app (APP_JOURNAL_IDLE: none),
+ * length and bytes of the config it staged (0: none yet), 16-bit CRC of all
+ * that. One is written at a launch, after each config change, and once the
+ * loader has committed after the app; APP_ResumeOverlay reads the last one.
+ * A launch by a hand-off logs the slot with APP_JOURNAL_HANDOFF and, instead
+ * of a config, the sender's slot and the message, given back on a resume.
+ * The log only grows. It is never erased while an app runs: a power loss
+ * during the erase (40-300 ms) or before the next record would lose the run's
+ * state. A launch erases it first when less than APP_JOURNAL_RESERVE bytes
+ * would be left; a run that fills it anyway logs no more configs (they are
+ * still committed on exit). Configs are logged at least
+ * APP_JOURNAL_GAP_10MS apart: a later change waits in RAM for app_get_key. */
+#define APP_JOURNAL_BASE     PY25Q16_SECURITY_ADDR(1)
+#define APP_JOURNAL_MAGIC    0x314A5352u   /* "RSJ1", little endian */
+#define APP_JOURNAL_IDLE     0xFEu
+#define APP_JOURNAL_HANDOFF  0x40u         /* slot 0..63 | this: a hand-off launch */
+_Static_assert(APP_SLOT_COUNT <= APP_JOURNAL_HANDOFF, "a slot must fit below the hand-off flag");
+#define APP_JOURNAL_RESERVE  512u    /* 25 configs of 16 B, 4 of 117 B */
+#define APP_JOURNAL_GAP_10MS 200u    /* 2 s */
+
+/* Append a record with len bytes of data, erasing the register first when it
+ * would leave less than reserve bytes, and signing a blank register. */
+static void app_journal_write(uint8_t slot, const uint8_t *data, uint8_t len, uint16_t reserve)
+{
+    if (!app_state.journal_ready)
+        return;
+
+    uint8_t rec[4u + APP_CONFIG_PROXY_MAX];
+    const uint16_t size = 4u + len;
+    if (app_state.journal_off + size + reserve > PY25Q16_SECURITY_SIZE) {
+        PY25Q16_Security(PY25Q16_SEC_ERASE, APP_JOURNAL_BASE, NULL, 0u);
+        app_state.journal_off = 0;
+    }
+    if (!app_state.journal_off) {
+        uint32_t magic = APP_JOURNAL_MAGIC;
+        PY25Q16_Security(PY25Q16_SEC_PROGRAM, APP_JOURNAL_BASE, &magic, sizeof(magic));
+        app_state.journal_off = sizeof(magic);
+    }
+
+    rec[0] = slot;
+    rec[1] = len;
+    memcpy(rec + 2u, data, len);
+    const uint16_t crc = (uint16_t)MB_Crc32Bytes(rec, 2u + len);
+    memcpy(rec + 2u + len, &crc, sizeof(crc));
+    PY25Q16_Security(PY25Q16_SEC_PROGRAM, APP_JOURNAL_BASE + app_state.journal_off, rec, size);
+    app_state.journal_off += size;
+}
+
+/* Log the staged config unless the last one logged is too recent. Called by
+ * every get_key: nothing else runs while no config waits. Never while the PA
+ * is on: a program (1-2 ms) or an erase would stall a transmission that polls
+ * keys (an SSTV picture, an APRS frame); it waits for the end. */
+static void app_journal_config(void)
+{
+    if (!app_state.journal_pending || BK4819_IsGpioOutSet(BK4819_GPIO1_PIN29_PA_ENABLE))
+        return;
+    const uint32_t now = SCHEDULER_GetTick10ms();
+    if (now - app_state.journal_tick < APP_JOURNAL_GAP_10MS)
+        return;
+    app_state.journal_pending = false;
+    if (app_state.journal_off + 4u + app_state.cfg_len > PY25Q16_SECURITY_SIZE)
+        return;   /* full: never erased under an app, the rest is kept on EXIT */
+    app_state.journal_tick = now;
+    app_journal_write(app_state.run_slot, app_state.cfg_buf, app_state.cfg_len, 0u);
+}
 
 /* ---- API level 2: time, randomness, read-only assets ---- */
 static uint32_t app_rng_state = 0x2545F491u;
@@ -701,7 +888,6 @@ extern uint64_t __aeabi_uidivmod(uint32_t n, uint32_t d);
  * digits come out least significant first, one __aeabi_uidivmod each (GCC
  * would call the divide twice for u % 10 and u / 10), then are copied back in
  * order. Not NUL-terminated, returns the end. */
-#ifdef APP_FULL_API3
 static char *app_append_u32(char *dst, uint32_t u)
 {
     char digits[10];
@@ -759,14 +945,12 @@ static void app_draw_frequency(uint32_t f_10hz, uint8_t x, uint8_t line)
     UI_DisplayFrequency(s, x, line, false);
 }
 
-#endif
 /* ---- API level 3: RX audio capture on PA4 ----
  * The sequence the PA4 apps proved on the radio (EPIRB 406 first): PA4 has no
  * DC reference of its own, so the MCU DAC (channel 1, output buffer off,
  * software trigger) holds it at mid-scale for the whole capture; the ADC reads
  * channel 4 with the sample time the battery channel 8 was given. One app
  * runs at a time, so the snapshot lives here instead of in each overlay. */
-#ifdef ENABLE_OVERLAY_RX_AUDIO
 #define APP_AFC_ADC_CH_PA4  4u
 #define APP_AFC_SMP4_POS    12u
 #define APP_AFC_SMP8_POS    24u
@@ -829,7 +1013,6 @@ static void app_af_capture_close(void)
     GPIOA->MODER  = app_afc.moder;
 }
 
-#endif
 /* ---- API level 3: 48 MHz cycle clock ----
  * Re-read the tick until it is stable around the SysTick read. A reload the
  * interrupt has not served yet leaves the tick one behind: then count it and
@@ -845,11 +1028,8 @@ _Static_assert(APP_CYC_DIAGNOSTIC_WRAP_S > 0u &&
                "the diagnostic wrap must fit the signed deadline window");
 #define APP_CYC_DIAGNOSTIC_START \
     (0u - APP_CYC_HZ * APP_CYC_DIAGNOSTIC_WRAP_S)
-#ifdef APP_FULL_API3
 static uint32_t app_cyc_base;
-#endif
 
-#ifdef APP_FULL_API3
 static uint32_t app_cycles_raw(void)
 {
     uint32_t tick, val;
@@ -868,7 +1048,6 @@ static uint32_t app_cycles_48mhz(void)
 {
     return app_cycles_raw() + app_cyc_base;
 }
-#endif
 
 /* ---- v2 battery / backlight ---- */
 static void app_draw_battery(void)
@@ -888,21 +1067,15 @@ static void app_battery_sample(void)
  * only the battery_sample() service. */
 bool APP_AfCaptureYieldAdc(void)
 {
-#ifdef ENABLE_OVERLAY_RX_AUDIO
     if (!app_afc.open)
         return false;
     app_afc_select_battery();
     return true;
-#else
-    return false;
-#endif
 }
 
 void APP_AfCaptureResumeAdc(void)
 {
-#ifdef ENABLE_OVERLAY_RX_AUDIO
     app_afc_select_pa4();
-#endif
 }
 
 /* ---- v2 TX (beacon) ---- */
@@ -919,6 +1092,32 @@ static void     app_tx_mute(bool on)     { if (on) BK4819_EnterTxMute(); else BK
 static void     app_tx_end(void)         { BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE, false); RADIO_SetupRegisters(true); }
 static void     app_tx_carrier(bool on)  { BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE, on); }
 static uint32_t app_tx_freq(void)        { return gTxVfo->pTX->Frequency; }
+/* API level 4: the PA setting of the app's transmissions; the VFO keeps its
+ * own power, from which the loader recomputes it when the app returns. */
+static uint8_t app_tx_power(uint8_t level)
+{
+    VFO_Info_t *const vfo = gTxVfo;
+    const uint8_t own = vfo->OUTPUT_POWER;
+    if (level <= OUTPUT_POWER_HIGH) {
+        vfo->OUTPUT_POWER = level;
+        RADIO_ConfigureSquelchAndOutputPower(vfo);
+        vfo->OUTPUT_POWER = own;
+    }
+    return own;
+}
+
+/* API level 4: RAM-only position supplied by the active K5Viewer link. */
+static bool app_gps_position(app_gps_position_t *out)
+{
+#ifdef ENABLE_FEAT_F4HWN_K5VIEWER
+    if (out != NULL)
+        return K5VIEWER_GetGps(&out->lat_cas, &out->lon_cas);
+#else
+    (void)out;
+#endif
+    return false;
+}
+
 static void app_boot_callsign(char *buf, uint8_t len)
 {
     char raw[12]; uint8_t n = 0;
@@ -980,19 +1179,12 @@ static uint8_t app_read_validated_header(uint8_t slot, app_header_t *h)
 
     if (h->magic != APP_MAGIC)               return APP_ERR_MAGIC;
     if (h->hdr_version != APP_HDR_VERSION)    return APP_ERR_MAGIC;
-#if !defined(ENABLE_OVERLAY_RX_AUDIO) || !defined(ENABLE_OVERLAY_HANDOFF)
-    /* Older API-3 modules have no per-service requirements in their headers.
-     * Refuse them on a partial resident rather than expose NULL callbacks. */
-    if (h->api_min >= 3u && !(h->required_caps & APP_CAP_L4S)) return APP_ERR_CAP;
-#endif
-    /* Old fork launchers used the upstream serial capability and API offset. */
-#if defined(ENABLE_OVERLAY_RX_AUDIO) && defined(ENABLE_OVERLAY_HANDOFF)
+    /* Pre-capability fork launchers did not have a distinct layout tag. */
     if (h->api_min == 3u && (h->required_caps & APP_CAP_SERIAL) &&
         (!memcmp(h->name, "Look4Sat", 9) || !memcmp(h->name, "CWPractice", 11)))
         return APP_ERR_ABI;
-#endif
     if (h->abi_major != APP_ABI_MAJOR || h->api_min == 0u ||
-        h->api_min > APP_API_LEVEL)           return APP_ERR_ABI;
+        h->api_min > APP_RESIDENT_API_LEVEL)           return APP_ERR_ABI;
     if (!(h->flags & APP_FLAG_COMMITTED))     return APP_ERR_NOT_COMMITTED;
     if (h->required_caps & ~APP_AVAILABLE_CAPS) return APP_ERR_CAP;
     if (h->code_size < 2u || h->code_size > APP_OVERLAY_MAX ||
@@ -1058,7 +1250,6 @@ static void app_config_proxy_resolve(void)
  * handoff() only resolves the target and stages the message; the launch happens
  * in APP_LaunchOverlay once the running app has returned and its config is
  * committed, so the overlay is never overwritten under the running code. */
-#ifdef ENABLE_OVERLAY_HANDOFF
 _Static_assert(APP_HANDOFF_MAX >= 1u && APP_HANDOFF_MAX <= UINT8_MAX,
                "hand-off lengths are uint8_t: a larger mailbox would wrap the clamp");
 
@@ -1117,7 +1308,6 @@ static int16_t app_handoff_read(void *buf, uint8_t max, char *from)
     return len;
 }
 
-#endif
 uint8_t APP_ValidateSlot(uint8_t slot, app_header_t *out_header)
 {
     app_header_t h;
@@ -1243,133 +1433,34 @@ static void app_screen_save(uint32_t base, uint16_t asset_size, uint8_t *ws)
 static bool overlay_running;
 bool APP_OverlayRunning(void) { return overlay_running; }
 
+#define APP_TABLE_LEVEL APP_RESIDENT_API_LEVEL
+#define APP_TABLE_SIZE sizeof(app_api_t)
 static const app_api_t app_api = {
-    .abi_major        = APP_ABI_MAJOR,
-    .api_level        = APP_API_LEVEL,
-    .api_size         = sizeof(app_api_t),
-    .fb               = gFrameBuffer,
-    .display_clear    = UI_DisplayClear,
-    .status_clear     = UI_StatusClear,
-    .draw_line        = UI_DrawLineBuffer,
-    .draw_rect        = UI_DrawRectangleBuffer,
-    .print_bold       = UI_PrintStringSmallBold,
-    .print_tiny       = GUI_DisplaySmallest,
-#ifdef ENABLE_FEAT_F4HWN_K5VIEWER
-    .blit_full        = app_blit_full,
-#else
-    .blit_full        = ST7565_BlitFullScreen,
-#endif
-    .blit_line        = ST7565_BlitLine,
-    .blit_status      = ST7565_BlitStatusLine,
-    .get_key          = app_get_key,
-    .delay_ms         = SYSTEM_DelayMs,
-    .play_tone        = app_play_tone,
-    .led              = app_led,
-    .print_normal     = UI_PrintStringSmallNormal,
-    .print_inverse    = GUI_DisplaySmallestInverse,
-    .display_freq     = UI_DisplayFrequency,
-    .rssi_dbm         = app_rssi_dbm,
-    .bk_read          = app_bk_read,
-    .bk_write         = app_bk_write,
-    .set_agc          = BK4819_SetAGC,
-    .set_af           = app_set_af,
-    .audio_path       = app_audio_path,
-    .prepare_tone     = app_prepare_tone,
-    .play_tone_raw    = app_play_tone_raw,
-    .tones_off_rx     = BK4819_TurnsOffTones_TurnsOnRX,
-    .rx_freq          = app_rx_freq,
-    .cfg_load         = app_cfg_load,
-    .cfg_save         = app_cfg_save,
-    .draw_battery     = app_draw_battery,
-    .battery_sample   = app_battery_sample,
-    .backlight_on     = app_backlight_on,
-    .backlight_update = app_backlight_update,
-    .audio_scope      = UI_DisplayAudioScopeOverlay,
-    .status_line      = gStatusLine,
-    .tx_state         = app_tx_state,
-    .tx_set_params    = RADIO_SetTxParameters,
-    .tx_tone          = app_tx_tone,
-    .tx_mute          = app_tx_mute,
-    .tx_end           = app_tx_end,
-    .tx_carrier       = app_tx_carrier,
-    .tx_freq          = app_tx_freq,
-    .boot_callsign    = app_boot_callsign,
-    .print_string     = UI_PrintString,
-#ifdef ENABLE_FMRADIO
-    .fm_enter         = app_fm_enter,
-    .fm_exit          = app_fm_exit,
-    .fm_set_freq      = BK1080_SetFrequency,
-    .fm_lo            = BK1080_GetFreqLoLimit,
-    .fm_hi            = BK1080_GetFreqHiLimit,
-    .fm_mute          = BK1080_Mute,
-    .fm_valid         = app_fm_valid,
-    .fm_channels      = gFM_Channels,
-    .fm_state         = app_fm_state,
-    .fm_commit        = app_fm_commit,
-#endif
-    .nav_dir          = app_nav_dir,
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_BEAM
-    .beam_prepare     = app_beam_prepare,
-    /* APP_CAP_BEAM2: beam_leave, beam_send, beam_rx and beam_rx_poll stay
-     * NULL, the app drives the FSK modem through bk_read/bk_write. */
-    .beam_get         = app_beam_get,
-    .beam_save        = app_beam_save,
-    .beam_draw        = app_beam_draw,
-#endif
-    .ticks_ms         = app_ticks_ms,
-    .rand32           = app_rand32,
-    .asset_read       = app_asset_read,
-    .idivmod          = __aeabi_idivmod,
-    .uidivmod         = __aeabi_uidivmod,
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_INFO
-    .sys_edition         = Edition,
-    .sys_version         = DisplayVersion,
-    .sys_build_date      = BuildDate,
-    .sys_build_time      = BuildTime,
-    .sys_build_commit    = BuildCommit,
-    .sys_flash_end       = &_eflash_used,
-    .sys_ram_end         = &_ebss,
-    .sys_battery_voltage = &gBatteryVoltageAverage,
-    .sys_battery_type    = &gEeprom.BATTERY_TYPE,
-    .sys_battery_percent = BATTERY_VoltsToPercent,
-    .sys_storage_read    = PY25Q16_ReadBuffer,
-    .sys_stack_free_now  = STACK_FreeNow,
-    .sys_stack_free_min  = STACK_FreeMinimum,
-#endif
-#ifdef APP_FULL_API3
-    .append_i32          = app_append_i32,
-    .cycles_48mhz        = app_cycles_48mhz,
-    .draw_frequency      = app_draw_frequency,
-    .append_u32          = app_append_u32,
-    .tx_prepare          = RADIO_PrepareTx,
-#endif
-#ifdef ENABLE_OVERLAY_RX_AUDIO
-    .af_capture_open     = app_af_capture_open,
-    .af_capture_sample   = app_af_capture_sample,
-    .af_capture_close    = app_af_capture_close,
-#endif
-    /* Outside the block above: the hand-off is a loader service, available
-     * wherever overlay apps are (this whole file), with or without the
-     * system information; inside it, an app would call a NULL pointer. */
-#ifdef ENABLE_OVERLAY_HANDOFF
-    .handoff             = app_handoff,
-    .handoff_read        = app_handoff_read,
-#endif
-#ifdef APP_SERIAL
-    .serial_read         = app_serial_read,
-    .serial_write        = app_serial_write,
-    .serial_ctl          = app_serial_ctl,
-#endif
-    .blit_page           = ST7565_BlitScreen,
-    .lcd_feed            = ST7565_Feed,
-    .viewer_update       = app_viewer_update,
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_BEAM
-    .vfo_stage           = app_vfo_stage,
-#endif
+#include "app_api_prefix.inc"
+    .mr                  = app_mr,
+    .tx_power            = app_tx_power,
+    .gps_position        = app_gps_position,
 #ifdef ENABLE_L4S_CONTROL
     .l4s_request_page    = L4S_RequestPage,
 #endif
 };
+#undef APP_TABLE_LEVEL
+#undef APP_TABLE_SIZE
+
+#ifdef ENABLE_L4S_CONTROL
+/* Level-4 fork launchers were released before upstream level 4 existed.
+ * The capability flag identifies their distinct ABI. Keep the table in
+ * read-only flash, not on the small overlay stack. */
+#define APP_TABLE_LEVEL 4u
+#define APP_TABLE_SIZE 400u
+static const app_api_t app_api_legacy_l4s = {
+#include "app_api_prefix.inc"
+    .legacy_l4s_request_page = L4S_RequestPage,
+};
+#undef APP_TABLE_LEVEL
+#undef APP_TABLE_SIZE
+#endif
+
 
 /* Hand-off guards: a chain of apps that hand off to each other for ever (a
  * bug, or two apps that each start the other) would otherwise only end with a
@@ -1379,6 +1470,46 @@ static const app_api_t app_api = {
  * a user reads a screen and presses a key. */
 #define APP_HANDOFF_FAST_10MS 30u   /* 300 ms */
 #define APP_HANDOFF_FAST_HOPS 8u
+
+/* Commit the staged config of the app in slot, named name: to its own config
+ * area, or to the bounded target asset selected by a validated proxy
+ * descriptor. Never while an app runs: the sector cache is its code, and the
+ * proxy path also uses it as a workspace. */
+static void app_cfg_commit(uint8_t slot, const char *name)
+{
+    if (!app_state.cfg_len)
+        return;
+
+    if (app_state.cfg_proxy && app_state.cfg_target_slot < APP_SLOT_COUNT) {
+        app_header_t target;
+        uint32_t magic;
+        uint8_t *const ws = PY25Q16_OverlayBuffer();
+        const uint8_t target_slot = app_state.cfg_target_slot;
+        const uint32_t base = APP_SLOT_BASE(target_slot);
+        if (app_read_validated_header(target_slot, &target) == APP_OK &&
+            app_state.cfg_target_offset <= target.asset_size &&
+            app_state.cfg_len <= target.asset_size - app_state.cfg_target_offset) {
+            PY25Q16_ReadBuffer(base + APP_ASSET_OFFSET + app_state.cfg_target_offset,
+                               &magic, sizeof(magic));
+            if (magic == app_state.cfg_target_magic) {
+                PY25Q16_ReadBuffer(base + APP_ASSET_OFFSET, ws, target.asset_size);
+                memcpy(ws + app_state.cfg_target_offset,
+                       app_state.cfg_buf, app_state.cfg_len);
+                const uint16_t crc = (uint16_t)MB_Crc32Bytes(ws, target.asset_size);
+                PY25Q16_WriteBuffer(base + APP_ASSET_OFFSET + app_state.cfg_target_offset,
+                                   app_state.cfg_buf, app_state.cfg_len, false);
+                PY25Q16_WriteBuffer(base + offsetof(app_header_t, asset_crc),
+                                   &crc, sizeof(crc), false);
+            }
+        }
+    } else if (!app_state.cfg_proxy) {
+        const uint32_t base = APP_SLOT_BASE(slot);
+        PY25Q16_WriteBuffer(base + APP_CFG_OFFSET,
+                           app_state.cfg_buf, app_state.cfg_len, false);
+        PY25Q16_WriteBuffer(base + APP_CFG_OWNER, name, APP_NAME_LEN, false);
+    }
+    PY25Q16_InvalidateCache();
+}
 
 static uint8_t app_launch(uint8_t slot)
 {
@@ -1443,9 +1574,14 @@ static uint8_t app_launch(uint8_t slot)
 #ifdef ENABLE_FMRADIO
     app_state.fm_dirty = false;
 #endif
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_BEAM
-    app_state.beam_dirty = false;
-#endif
+    app_state.pending_kind = 0u;
+
+    /* Log the launch, after making room for the run if little is left; a
+     * hand-off launch with its sender and message, for a resume. */
+    app_state.journal_pending = false;
+    const uint8_t sent = app_state.handoff_unread ? (uint8_t)(1u + app_state.handoff_len) : 0u;
+    app_journal_write(sent ? (uint8_t)(slot | APP_JOURNAL_HANDOFF) : slot,
+                      &app_state.handoff_from, sent, APP_JOURNAL_RESERVE);
 
     app_state.allow_screen_saver = (h.flags & APP_FLAG_SCREEN_SAVER) != 0;
     app_state.screen_saver_wake = false;
@@ -1480,20 +1616,21 @@ static uint8_t app_launch(uint8_t slot)
     RADIO_SetupRegisters(true);
 
     app_entry_t entry = (app_entry_t)(((uint32_t)ws + h.entry_off) | 1u);
+    app_cyc_base = APP_CYC_DIAGNOSTIC_START - app_cycles_raw();
 #ifdef ENABLE_L4S_CONTROL
     CW_KeyerReconfigure(false);
 #endif
     overlay_running = true;
-#ifdef APP_FULL_API3
-    app_cyc_base = APP_CYC_DIAGNOSTIC_START - app_cycles_raw();
-#endif
+#ifdef ENABLE_L4S_CONTROL
+    entry((h.api_min == 4u && (h.required_caps & APP_CAP_L4S)) ?
+          &app_api_legacy_l4s : &app_api);
+#else
     entry(&app_api);
+#endif
     overlay_running = false;
 
     /* A capture the app left open must not keep PA4 and the DAC. */
-#ifdef ENABLE_OVERLAY_RX_AUDIO
     app_af_capture_close();
-#endif
 #ifdef APP_SERIAL
     app_serial_release();
 #endif
@@ -1511,6 +1648,7 @@ static uint8_t app_launch(uint8_t slot)
     gRxVfo         = saved_rx;
     gTxVfo         = saved_tx;
     gCurrentVfo    = saved_current;
+    RADIO_ConfigureSquelchAndOutputPower(gTxVfo); /* drop a tx_power override */
 #ifdef ENABLE_L4S_CONTROL
     CW_KeyerReconfigure(gRxVfo->Modulation == MODULATION_CW);
 #endif
@@ -1522,39 +1660,9 @@ static uint8_t app_launch(uint8_t slot)
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_BEAM
     app_beam_commit();
 #endif
+    app_mr_commit();
 
-    /* Commit ordinary per-app config, or the bounded target asset selected by
-     * a validated proxy descriptor.  Both paths run only after app_main exits. */
-    if (app_state.cfg_len) {
-        if (app_state.cfg_proxy && app_state.cfg_target_slot < APP_SLOT_COUNT) {
-            app_header_t target;
-            uint32_t magic;
-            const uint8_t target_slot = app_state.cfg_target_slot;
-            const uint32_t base = APP_SLOT_BASE(target_slot);
-            if (app_read_validated_header(target_slot, &target) == APP_OK &&
-                app_state.cfg_target_offset <= target.asset_size &&
-                app_state.cfg_len <= target.asset_size - app_state.cfg_target_offset) {
-                PY25Q16_ReadBuffer(base + APP_ASSET_OFFSET + app_state.cfg_target_offset,
-                                   &magic, sizeof(magic));
-                if (magic == app_state.cfg_target_magic) {
-                    PY25Q16_ReadBuffer(base + APP_ASSET_OFFSET, ws, target.asset_size);
-                    memcpy(ws + app_state.cfg_target_offset,
-                           app_state.cfg_buf, app_state.cfg_len);
-                    const uint16_t crc = (uint16_t)MB_Crc32Bytes(ws, target.asset_size);
-                    PY25Q16_WriteBuffer(base + APP_ASSET_OFFSET + app_state.cfg_target_offset,
-                                       app_state.cfg_buf, app_state.cfg_len, false);
-                    PY25Q16_WriteBuffer(base + offsetof(app_header_t, asset_crc),
-                                       &crc, sizeof(crc), false);
-                }
-            }
-        } else if (!app_state.cfg_proxy) {
-            const uint32_t base = APP_SLOT_BASE(slot);
-            PY25Q16_WriteBuffer(base + APP_CFG_OFFSET,
-                               app_state.cfg_buf, app_state.cfg_len, false);
-            PY25Q16_WriteBuffer(base + APP_CFG_OWNER, h.name, APP_NAME_LEN, false);
-        }
-        PY25Q16_InvalidateCache();
-    }
+    app_cfg_commit(slot, h.name);
 #ifdef ENABLE_FMRADIO
     /* Commit the FM config + 48 channels the app edited (shared with resident FM). */
     if (app_state.fm_dirty) {
@@ -1563,6 +1671,8 @@ static uint8_t app_launch(uint8_t slot)
         PY25Q16_InvalidateCache();
     }
 #endif
+    /* Everything is committed: nothing left to resume. */
+    app_journal_write(APP_JOURNAL_IDLE, app_state.cfg_buf, 0u, 0u);
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
     RXTX_LOG_Resume();
 #endif
@@ -1596,9 +1706,11 @@ uint8_t gAppLastSlot;
 uint8_t APP_LaunchOverlay(uint8_t slot)
 {
     gAppVfoExit = false;   /* result belongs only to this top-level launch */
-#ifdef ENABLE_OVERLAY_HANDOFF
     uint8_t fast_hops = 0;
-    app_state.handoff_unread = false;   /* a menu or shortcut launch carries no message */
+    /* A menu or shortcut launch carries no message; a power-on resume gives
+     * its app back the one it was launched with (APP_ResumeOverlay). */
+    app_state.handoff_unread = app_state.handoff_resume == slot + 1u;
+    app_state.handoff_resume = 0u;
     for (;;) {
         gAppLastSlot = slot;
         app_state.handoff_next = 0;
@@ -1613,13 +1725,111 @@ uint8_t APP_LaunchOverlay(uint8_t slot)
             return APP_CHAIN_ABORTED;
         app_state.handoff_unread = true;   /* until read, or the target's own handoff() */
     }
-#else
-    gAppLastSlot = slot;
-    return app_launch(slot);
-#endif
 }
 
-uint8_t APP_SlotErase(uint8_t slot)
+uint8_t APP_ResumeOverlay(void)
+{
+    /* A locked register cannot take the IDLE record any more: its last app
+     * would be started again at every power-on. Leave the journal off. */
+    if (PY25Q16_SecurityLocked(1))
+        return 0xFFu;
+
+    /* Ours only when signed, or else wholly blank (signed at the first
+     * write). Anything else is not ours: never touch it, journal off. A
+     * signature cut by a power loss right after an erase is not told apart
+     * from someone else's data either: it leaves the journal off too. */
+    uint8_t rec[4u + APP_CONFIG_PROXY_MAX];
+    uint32_t magic;
+    uint16_t off = sizeof(magic);
+    PY25Q16_Security(PY25Q16_SEC_READ, APP_JOURNAL_BASE, &magic, sizeof(magic));
+    if (magic != APP_JOURNAL_MAGIC) {
+        if (magic != 0xFFFFFFFFu)
+            return 0xFFu;
+        for (; off < PY25Q16_SECURITY_SIZE; off += sizeof(rec)) {
+            const uint16_t left = PY25Q16_SECURITY_SIZE - off;
+            const uint8_t n = left < sizeof(rec) ? (uint8_t)left : (uint8_t)sizeof(rec);
+            PY25Q16_Security(PY25Q16_SEC_READ, APP_JOURNAL_BASE + off, rec, n);
+            for (uint8_t i = 0; i < n; i++)
+                if (rec[i] != 0xFFu)
+                    return 0xFFu;
+        }
+        off = 0;
+    }
+
+    /* Find the last record. A torn one (power cut while it was programmed)
+     * ends the log: the one before still counts, and the next write erases
+     * first. */
+    uint8_t slot = APP_JOURNAL_IDLE;
+    uint8_t hand = 0;                           /* slot + 1 of a hand-off launch */
+    while (off + 4u <= PY25Q16_SECURITY_SIZE) {
+        const uint16_t left = PY25Q16_SECURITY_SIZE - off;
+        PY25Q16_Security(PY25Q16_SEC_READ, APP_JOURNAL_BASE + off, rec,
+                         left < sizeof(rec) ? left : sizeof(rec));
+        const uint8_t len = rec[1];
+        if (rec[0] == 0xFFu && len == 0xFFu)
+            break;                                  /* end of the log */
+        bool torn = len > APP_CONFIG_PROXY_MAX || 4u + len > left;
+        if (!torn) {
+            uint16_t crc;
+            memcpy(&crc, rec + 2u + len, sizeof(crc));
+            torn = crc != (uint16_t)MB_Crc32Bytes(rec, 2u + len);
+        }
+        if (torn) {
+            off = PY25Q16_SECURITY_SIZE;
+            break;
+        }
+        off += 4u + len;
+        if ((rec[0] & 0xC0u) == APP_JOURNAL_HANDOFF) {   /* a hand-off launch */
+            const uint8_t n = len <= 1u + APP_HANDOFF_MAX ? len : 1u + APP_HANDOFF_MAX;
+            slot = rec[0] & 0x3Fu;
+            hand = (uint8_t)(slot + 1u);
+            app_state.cfg_len = 0;
+            memcpy(&app_state.handoff_from, rec + 2u, n);    /* sender, message */
+            app_state.handoff_len = n ? (uint8_t)(n - 1u) : 0u;
+            continue;
+        }
+        if (rec[0] != slot)
+            hand = 0;                           /* another run: no message */
+        slot = rec[0];
+        app_state.cfg_len = len;
+        memcpy(app_state.cfg_buf, rec + 2u, len);
+    }
+    app_state.journal_off   = off;
+    app_state.journal_ready = true;
+
+    if (slot >= APP_SLOT_COUNT)
+        return 0xFFu;
+
+    /* The radio went off inside that app: commit as the loader would have
+     * after app_main (unless the slot no longer holds a valid app), and log
+     * that it is done, so that this happens once. */
+    app_header_t h;
+    const bool valid = app_read_validated_header(slot, &h) == APP_OK;
+    if (valid) {
+        app_state.run_slot   = slot;
+        app_state.asset_size = h.asset_size;
+        app_config_proxy_resolve();
+        PY25Q16_InvalidateCache();
+        app_cfg_commit(slot, h.name);
+    }
+    app_journal_write(APP_JOURNAL_IDLE, app_state.cfg_buf, 0u, 0u);
+    if (!valid)
+        return 0xFFu;
+    app_state.handoff_resume = hand;
+    return slot;
+}
+
+uint8_t APP_SlotRead(uint8_t slot, uint32_t offset, void *data, uint16_t len)
+{
+    if (slot >= APP_SLOT_COUNT)
+        return APP_ERR_SLOT;
+    if (!len || offset > APP_SLOT_STRIDE || len > APP_SLOT_STRIDE - offset)
+        return APP_ERR_SIZE;
+    PY25Q16_ReadBuffer(APP_SLOT_BASE(slot) + offset, data, len);
+    return APP_OK;
+}
+
+uint8_t APP_SlotErase(uint8_t slot, bool preserve_config)
 {
     if (slot >= APP_SLOT_COUNT)
         return APP_ERR_SLOT;
@@ -1630,13 +1840,15 @@ uint8_t APP_SlotErase(uint8_t slot)
     uint8_t keep[APP_CFG_OWNER + APP_NAME_LEN - APP_CFG_OFFSET];
     uint8_t *const owner = keep + (APP_CFG_OWNER - APP_CFG_OFFSET);
     app_header_t h;
-    PY25Q16_ReadBuffer(base + APP_CFG_OFFSET, keep, sizeof(keep));
-    if (*owner == 0xFFu && app_read_validated_header(slot, &h) == APP_OK)
-        memcpy(owner, h.name, APP_NAME_LEN);
+    if (preserve_config) {
+        PY25Q16_ReadBuffer(base + APP_CFG_OFFSET, keep, sizeof(keep));
+        if (*owner == 0xFFu && app_read_validated_header(slot, &h) == APP_OK)
+            memcpy(owner, h.name, APP_NAME_LEN);
+    }
     for (uint32_t off = 0; off < APP_SLOT_STRIDE; off += APP_SECTOR_SIZE)
         PY25Q16_SectorErase(base + off);
     PY25Q16_InvalidateCache();
-    if (*owner != 0xFFu) {
+    if (preserve_config && *owner != 0xFFu) {
         PY25Q16_WriteBuffer(base + APP_CFG_OFFSET, keep, sizeof(keep), false);
         PY25Q16_InvalidateCache();
     }

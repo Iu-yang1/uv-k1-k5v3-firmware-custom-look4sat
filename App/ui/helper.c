@@ -19,10 +19,61 @@
 #include "driver/st7565.h"
 #include "external/printf/printf.h"
 #include "font.h"
+#include "fw_assets.h"
 #include "ui/helper.h"
 #include "ui/inputbox.h"
 #include "misc.h"
 #include "settings.h"
+
+static const char gUiText[UI_TEXT_COUNT][UI_TEXT_SIZE] FW_ASSET = {
+    [UI_TEXT_VFO_NORMAL]           = "",
+    [UI_TEXT_VFO_BUSY]             = "BUSY",
+    [UI_TEXT_VFO_BAT_LOW]          = "BAT LOW",
+    [UI_TEXT_VFO_TX_DISABLE]       = "TX DISABLE",
+    [UI_TEXT_VFO_TIMEOUT]          = "TIMEOUT",
+    [UI_TEXT_VFO_VOLT_HIGH]        = "VOLT HIGH",
+    [UI_TEXT_LOW_BATTERY]          = "LOW BATTERY",
+    [UI_TEXT_SCAN_LIST]            = "SCAN LIST ",
+    [UI_TEXT_TRIPLE_WATCH]         = "TRIPLE WATCH",
+    [UI_TEXT_QUAD_WATCH]           = "QUAD WATCH",
+    [UI_TEXT_UNLOCK_KEYBOARD]      = "UNLOCK KEYBOARD",
+    [UI_TEXT_SCANNER_SAVE_PROMPT]  = "Save?",
+    [UI_TEXT_SCANNER_SAVE_PREFIX]  = "Save:",
+    [UI_TEXT_SCANNER_SEARCH_FREQ]  = "Search Freq",
+    [UI_TEXT_SCANNER_SEARCH_TONE]  = "Search Tone",
+    [UI_TEXT_SCANNER_COMPLETE]     = "Scan Complete",
+    [UI_TEXT_SCANNER_FAILED]       = "Scan Failed",
+    [UI_TEXT_SCANNER_FREQ_UNKNOWN] = "Freq:---.-----",
+    [UI_TEXT_SCANNER_TONE_UNKNOWN] = "Tone:---",
+    [UI_TEXT_SCANNER_TONE_NONE]    = "Tone:None",
+    [UI_TEXT_APP_TITLE]            = "F4HWN APPS",
+    [UI_TEXT_APP_ERROR]            = "APP ERROR",
+    [UI_TEXT_PRESS_ANY_KEY]        = "Press any key",
+    [UI_TEXT_NO_APPS]              = "NO APPS",
+    [UI_TEXT_BAD_SLOT]             = "BAD SLOT",
+    [UI_TEXT_NO_APP]               = "NO APP",
+    [UI_TEXT_UPDATE_APP]           = "UPDATE APP",
+    [UI_TEXT_UPDATE_FIRMWARE]      = "UPDATE FIRMWARE",
+    [UI_TEXT_REINSTALL_APP]        = "REINSTALL APP",
+    [UI_TEXT_AUTH]                 = "AUTH",
+    [UI_TEXT_NOT_SUPPORTED]        = "NOT SUPPORTED",
+    [UI_TEXT_ERROR]                = "ERROR",
+    [UI_TEXT_RADIO_BUSY]           = "RADIO BUSY",
+};
+
+void UI_LoadText(char *buffer, uint32_t size, UI_Text_t text)
+{
+    if (size == 0u)
+        return;
+
+    if ((unsigned)text >= UI_TEXT_COUNT)
+    {
+        buffer[0] = '\0';
+        return;
+    }
+
+    FW_ASSETS_ReadStr(buffer, gUiText[text], MIN(size, sizeof(gUiText[0])));
+}
 
 
 void UI_GenerateChannelStringEx(char *pString, const bool bShowPrefix, const uint16_t ChannelNumber)
@@ -56,6 +107,10 @@ void UI_PrintStringBuffer(const char *pString, uint8_t *buffer, const uint8_t *f
         const unsigned int index = pString[i] - ' ' - 1;
         if (pString[i] > ' ' && pString[i] < 127) {
             const uint32_t offset = i * char_spacing + 1;
+#ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
+            FW_ASSETS_Read(font + index * FONT_SMALL_WIDTH,
+                           buffer + offset, FONT_SMALL_WIDTH);
+#else
             uint16_t bit = index * FONT_SMALL_WIDTH * 7u;
 
             for (uint8_t column = 0; column < FONT_SMALL_WIDTH; column++) {
@@ -64,9 +119,55 @@ void UI_PrintStringBuffer(const char *pString, uint8_t *buffer, const uint8_t *f
                 buffer[offset + column] = (packed >> (bit & 7u)) & 0x7Fu;
                 bit += 7u;
             }
+#endif
         }
     }
 }
+
+#ifdef ENABLE_FEAT_F4HWN_SET_FNT
+void UI_PrintStringWithFont(const char *pString, uint8_t Start, uint8_t End,
+                            uint8_t Line, uint8_t Width, uint8_t font)
+#else
+void UI_PrintString(const char *pString, uint8_t Start, uint8_t End, uint8_t Line, uint8_t Width)
+#endif
+{
+    size_t i;
+    size_t Length = strlen(pString);
+
+    if (End > Start)
+    {
+        const size_t available = (size_t)End - Start + 1u;
+        const size_t required = Length * Width;
+
+        if (available > required)
+            Start += (available - required) / 2u;
+    }
+
+    for (i = 0; i < Length; i++)
+    {
+        const unsigned int ofs   = (unsigned int)Start + (i * Width);
+        if (pString[i] > ' ' && pString[i] < 127)
+        {
+            const unsigned int index = pString[i] - ' ' - 1;
+            #ifdef ENABLE_FEAT_F4HWN_SET_FNT
+                FONT_DrawBigGlyphWithVariant(font, index,
+                                             gFrameBuffer[Line + 0] + ofs,
+                                             gFrameBuffer[Line + 1] + ofs);
+            #else
+                FONT_DrawBigGlyph(index,
+                                  gFrameBuffer[Line + 0] + ofs,
+                                  gFrameBuffer[Line + 1] + ofs);
+            #endif
+        }
+    }
+}
+
+#ifdef ENABLE_FEAT_F4HWN_SET_FNT
+void UI_PrintString(const char *pString, uint8_t Start, uint8_t End, uint8_t Line, uint8_t Width)
+{
+    UI_PrintStringWithFont(pString, Start, End, Line, Width, UI_FONT_SETTING);
+}
+#endif
 
 // CW text carries each prosign as its two letters in lowercase (see CW_PROSIGN_SK),
 // drawn as capitals with an underline. The usual mark is a bar over the letters, but
@@ -96,8 +197,12 @@ static void PrintStringBig(const char *pString, uint8_t Start, uint8_t End, uint
     size_t i;
     size_t Length = strlen(pString);
 
-    if (End > Start)
-        Start += (((End - Start) - (Length * Width)) + 1) / 2;
+    if (End > Start) {
+        const size_t available = (size_t)End - Start + 1u;
+        const size_t required = Length * Width;
+        if (available > required)
+            Start += (available - required) / 2u;
+    }
 
     for (i = 0; i < Length; i++)
     {
@@ -108,18 +213,13 @@ static void PrintStringBig(const char *pString, uint8_t Start, uint8_t End, uint
         {
             const unsigned int index = c - ' ' - 1;
             if (cw && c == '0') {
-                memcpy(gFrameBuffer[Line + 0] + ofs, gFontBigZeroDotted, 7);
-                memcpy(gFrameBuffer[Line + 1] + ofs, gFontBigZeroDotted + 7, 7);
+                FW_ASSETS_Read(gFontBigZeroDotted, gFrameBuffer[Line + 0] + ofs, 7);
+                FW_ASSETS_Read(gFontBigZeroDotted + 7, gFrameBuffer[Line + 1] + ofs, 7);
             } else FONT_DrawBigGlyph(index, gFrameBuffer[Line] + ofs, gFrameBuffer[Line + 1] + ofs);
             if (prosign)  // capitals end on row 12 of 16, so row 14 leaves a gap
                 UnderlineProsignLetter(gFrameBuffer[Line + 1] + ofs, 7, Width, 0x40, IsProsignLetter(pString[i + 1]));
         }
     }
-}
-
-void UI_PrintString(const char *pString, uint8_t Start, uint8_t End, uint8_t Line, uint8_t Width)
-{
-    PrintStringBig(pString, Start, End, Line, Width, false);
 }
 
 void UI_PrintStringCW(const char *pString, uint8_t Start, uint8_t End, uint8_t Line)
@@ -142,7 +242,7 @@ void UI_PrintStringSmall(const char *pString, uint8_t Start, uint8_t End, uint8_
 
 void UI_PrintStringSmallNormal(const char *pString, uint8_t Start, uint8_t End, uint8_t Line)
 {
-    UI_PrintStringSmall(pString, Start, End, Line, gFontSmallPacked);
+    UI_PrintStringSmall(pString, Start, End, Line, FONT_GetSmallFont(UI_FONT_SETTING, false));
 }
 
 // Frequency-font glyph for c, or NULL for the few CW characters it lacks
@@ -151,11 +251,11 @@ static const uint8_t *CWLargeGlyph(char c)
     if (c == '0')
         return gFontBigDigitZeroDotted;
     if (c == 'O')
-        return gFontBigDigits[0];
+        return FONT_GetCompactDigit(0);
     if (c > '0' && c <= '9')
-        return gFontBigDigits[c - '0'];
+        return FONT_GetCompactDigit(c - '0');
     if (c == '-')
-        return gFontBigDigits[10];
+        return FONT_GetCompactDigit(10);
 
     const char *p = (c != '\0') ? strchr(gFontBigTextChars, c) : NULL;
     return p ? gFontBigText[p - gFontBigTextChars] : NULL;
@@ -170,8 +270,8 @@ void UI_PrintStringCWLarge(const char *pString, uint8_t Start, uint8_t Line)
         const uint8_t     *glyph   = CWLargeGlyph(c);
 
         if (glyph) {
-            memcpy(gFrameBuffer[Line + 0] + ofs, glyph, 10);
-            memcpy(gFrameBuffer[Line + 1] + ofs, glyph + 10, 10);
+            FW_ASSETS_Read(glyph, gFrameBuffer[Line + 0] + ofs, 10);
+            FW_ASSETS_Read(glyph + 10, gFrameBuffer[Line + 1] + ofs, 10);
         } else if (c > ' ' && c < 127) {
             // e.g. '&': the regular big font, centred in the cell
             FONT_DrawBigGlyph(c - ' ' - 1, gFrameBuffer[Line] + ofs + 1,
@@ -191,12 +291,12 @@ void UI_PrintStringSmallCW(const char *pString, uint8_t Start, uint8_t Line)
     for (size_t i = 0; pString[i] != '\0'; i++) {
         uint8_t *cell = gFrameBuffer[Line] + Start + 1 + i * char_spacing;
         if (pString[i] == '0') {
-            memcpy(cell, gFontSmallZeroDotted, sizeof(gFontSmallZeroDotted));
+            FW_ASSETS_Read(gFontSmallZeroDotted, cell, sizeof(gFontSmallZeroDotted));
         } else if (IsProsignLetter(pString[i])) {
             // capitals fill rows 0-6, so the underline on row 7 touches them
             const char upper[] = {pString[i] - ('a' - 'A'), 0};
             uint8_t glyph[FONT_SMALL_WIDTH + 1] = {0};
-            UI_PrintStringBuffer(upper, glyph, gFontSmallPacked);
+            UI_PrintStringBuffer(upper, glyph, FONT_GetSmallFont(UI_FONT_SETTING, false));
             memcpy(cell, glyph + 1, FONT_SMALL_WIDTH);
             UnderlineProsignLetter(cell, FONT_SMALL_WIDTH, char_spacing, 0x80, IsProsignLetter(pString[i + 1]));
         }
@@ -234,32 +334,29 @@ void UI_PrintStringSmallNormalInverse(const char *pString, uint8_t Start, uint8_
 
 void UI_PrintStringSmallBold(const char *pString, uint8_t Start, uint8_t End, uint8_t Line)
 {
-#ifdef ENABLE_SMALL_BOLD
-    const uint8_t *font = gFontSmallBoldPacked;
-#else
-    const uint8_t *font = gFontSmallPacked;
-#endif
-
-    UI_PrintStringSmall(pString, Start, End, Line, font);
+    UI_PrintStringSmall(pString, Start, End, Line, FONT_GetSmallFont(UI_FONT_SETTING, true));
 }
 
 void UI_PrintStringSmallBufferNormal(const char *pString, uint8_t * buffer)
 {
-    UI_PrintStringBuffer(pString, buffer, gFontSmallPacked);
+    UI_PrintStringBuffer(pString, buffer, FONT_GetSmallFont(UI_FONT_SETTING, false));
 }
 
 void UI_PrintStringSmallBufferBold(const char *pString, uint8_t * buffer)
 {
-#ifdef ENABLE_SMALL_BOLD
-    const uint8_t *font = gFontSmallBoldPacked;
-#else
-    const uint8_t *font = gFontSmallPacked;
-#endif
-    UI_PrintStringBuffer(pString, buffer, font);
+    UI_PrintStringBuffer(pString, buffer, FONT_GetSmallFont(UI_FONT_SETTING, true));
 }
 
+#ifdef ENABLE_FEAT_F4HWN_SET_FNT
+void UI_DisplayFrequencyWithFont(const char *string, uint8_t X, uint8_t Y,
+                                 bool center, uint8_t font)
+#else
 void UI_DisplayFrequency(const char *string, uint8_t X, uint8_t Y, bool center)
+#endif
 {
+#ifndef ENABLE_FEAT_F4HWN_SET_FNT
+    const uint8_t font = FONT_BIG_DIGITS_DEFAULT;
+#endif
     const unsigned int char_width  = 13;
     uint8_t           *pFb0        = gFrameBuffer[Y] + X;
     uint8_t           *pFb1        = pFb0 + 128;
@@ -273,8 +370,7 @@ void UI_DisplayFrequency(const char *string, uint8_t X, uint8_t Y, bool center)
         {
             bCanDisplay = true;
             if(c>='0' && c<='9' + 1) {
-                memcpy(pFb0 + 2, gFontBigDigits[c-'0'],                  char_width - 3);
-                memcpy(pFb1 + 2, gFontBigDigits[c-'0'] + char_width - 3, char_width - 3);
+                FONT_DrawBigDigit(font, c - '0', pFb0, pFb1);
             }
             else if(c=='.') {
                 *pFb1 = 0x60; pFb0++; pFb1++;
@@ -293,45 +389,14 @@ void UI_DisplayFrequency(const char *string, uint8_t X, uint8_t Y, bool center)
     }
 }
 
-/*
+#ifdef ENABLE_FEAT_F4HWN_SET_FNT
+// Big digits in the SetFnt font, for every screen. Kept as a function because
+// overlay apps call it through the app API and must follow the setting too.
 void UI_DisplayFrequency(const char *string, uint8_t X, uint8_t Y, bool center)
 {
-    const unsigned int char_width  = 13;
-    uint8_t           *pFb0        = gFrameBuffer[Y] + X;
-    uint8_t           *pFb1        = pFb0 + 128;
-    bool               bCanDisplay = false;
-
-    if (center) {
-        uint8_t len = 0;
-        for (const char *ptr = string; *ptr; ptr++)
-            if (*ptr != ' ') len++; // Ignores spaces for centering
-
-        X -= (len * char_width) / 2; // Centering adjustment
-        pFb0 = gFrameBuffer[Y] + X;
-        pFb1 = pFb0 + 128;
-    }
-
-    for (; *string; string++) {
-        char c = *string;
-        if (c == '-') c = '9' + 1; // Remap of '-' symbol
-
-        if (bCanDisplay || c != ' ') {
-            bCanDisplay = true;
-            if (c >= '0' && c <= '9' + 1) {
-                memcpy(pFb0 + 2, gFontBigDigits[c - '0'], char_width - 3);
-                memcpy(pFb1 + 2, gFontBigDigits[c - '0'] + char_width - 3, char_width - 3);
-            } else if (c == '.') {
-                memset(pFb1, 0x60, 3); // Replaces the three assignments
-                pFb0 += 3;
-                pFb1 += 3;
-                continue;
-            }
-        }
-        pFb0 += char_width;
-        pFb1 += char_width;
-    }
+    UI_DisplayFrequencyWithFont(string, X, Y, center, UI_FONT_SETTING);
 }
-*/
+#endif
 
 void UI_DrawPixelBuffer(uint8_t (*buffer)[128], uint8_t x, uint8_t y, bool black)
 {
@@ -389,9 +454,12 @@ static void sort(int16_t *a, int16_t *b)
       const uint8_t *p = (const uint8_t *)pString;
 
       while ((c = *p++) && c != '\0') {
+        uint8_t glyph[3];
+
         c -= 0x20;
+        FW_ASSETS_Read(gFont3x5[c], glyph, sizeof(glyph));
         for (int i = 0; i < 3; ++i) {
-          pixels = gFont3x5[c][i];
+          pixels = glyph[i];
           for (int j = 0; j < 6; ++j) {
             if (pixels & 1) {
               if (statusbar)
@@ -426,10 +494,10 @@ static void sort(int16_t *a, int16_t *b)
     void UI_DisplayUnlockKeyboard(uint8_t shift) {
         if (gEeprom.KEY_LOCK && gKeypadLocked > 0)
         {   // tell user how to unlock the keyboard
-            
-            //memcpy(gFrameBuffer[shift] + 2, gFontKeyLock, sizeof(gFontKeyLock));
-            UI_PrintStringSmallBold("UNLOCK KEYBOARD", 12, 0, shift);
-            //memcpy(gFrameBuffer[shift] + 120, gFontKeyLock, sizeof(gFontKeyLock));
+            char text[UI_TEXT_SIZE];
+
+            UI_LoadText(text, sizeof(text), UI_TEXT_UNLOCK_KEYBOARD);
+            UI_PrintStringSmallBold(text, 12, 0, shift);
 
             /*
             for (uint8_t i = 12; i < 116; i++)

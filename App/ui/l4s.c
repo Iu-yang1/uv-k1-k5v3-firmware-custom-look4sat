@@ -60,12 +60,17 @@ void UI_DisplayL4s(void)
         UI_PrintStringSmallNormal("EXIT:BACK",0,127,6);
         ST7565_BlitFullScreen();return;
     }
+#ifdef ENABLE_L4S_OFFLINE
+    snprintf_(text,sizeof(text),"%.10s",s->satellite_name[0] ? s->satellite_name : "L4S SAT");
+#else
     snprintf_(text,sizeof(text),"%.15s",s->context_valid && s->satellite_name[0] ? s->satellite_name : "L4S SATELLITE");
+#endif
     char *suffix=strchr(text,'(');
     if(suffix) {while(suffix>text && suffix[-1]==' ')suffix--;*suffix=0;}
     UI_PrintStringSmallNormal(text,0,0,0);
 #ifdef ENABLE_L4S_OFFLINE
-    UI_PrintStringSmallNormal(s->offline?"OF":"USB",107,0,0);
+    snprintf_(text,sizeof(text),"%s %s",s->offline?"OF":"USB",mode);
+    UI_PrintStringSmallNormal(text,77,0,0);
 #else
     UI_PrintStringSmallNormal(mode,112,0,0);
 #endif

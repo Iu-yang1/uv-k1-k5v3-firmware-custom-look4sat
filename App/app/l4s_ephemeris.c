@@ -76,10 +76,19 @@ bool L4S_EphDecodePoint(uint8_t encoding, const uint8_t *bytes, unsigned size,
 
 bool L4S_EphDoppler(uint32_t base, int16_t velocity, bool uplink, int32_t *offset)
 {
-    const int64_t denominator = 599584916LL; /* 2*c, velocity in half m/s */
-    int64_t n = (int64_t)base * velocity;
-    if (!uplink) n = -n;
-    *offset = (int32_t)((n + (n < 0 ? -denominator / 2 : denominator / 2)) / denominator);
+    /* Exact rounded quotient without pulling a general 64-bit divider into
+     * the M0+ image. Maximum u32*32768/(2*c) is below 2^18. */
+    const uint32_t denominator = 599584916u;
+    const uint32_t magnitude = velocity < 0 ? -(int32_t)velocity : velocity;
+    uint64_t remainder = (uint64_t)base * magnitude + denominator / 2;
+    uint64_t divisor = (uint64_t)denominator << 17;
+    uint32_t quotient = 0;
+    for (unsigned i = 0; i < 18; ++i) {
+        quotient <<= 1;
+        if (remainder >= divisor) { remainder -= divisor; quotient |= 1; }
+        divisor >>= 1;
+    }
+    *offset = ((velocity < 0) != !uplink) ? -(int32_t)quotient : (int32_t)quotient;
     return true;
 }
 

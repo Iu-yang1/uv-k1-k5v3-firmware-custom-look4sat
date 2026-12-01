@@ -106,7 +106,8 @@ _Static_assert(APP_SLOT_BASE(APP_SLOT_COUNT) <= 0x001DE000u,
 /* L4E1 ephemeris owns the last 128 KiB before firmware assets. */
 #define APP_SLOT_CEILING 84u
 _Static_assert(APP_SLOT_COUNT <= APP_SLOT_CEILING &&
-               APP_SLOT_BASE(APP_SLOT_CEILING) <= MB_ASSET_REGION_BASE,
+               APP_SLOT_BASE(APP_SLOT_CEILING) <= 0x1AA000u &&
+               0x1CA000u <= MB_ASSET_REGION_BASE,
                "overlay app slots overlap the firmware assets");
 #endif
 

@@ -37,15 +37,31 @@ bool L4S_EphStoreBusy(const L4S_EphStore *s)
     return s->pending || (s->phase >= EPH_ERASE && s->phase <= EPH_COMMIT);
 }
 
+/* Erase only erased space or a previous L4E1 bank. Erase header last so
+ * interrupted replacement of an owned bank stays recognizable. */
+static bool bank_owned(const L4S_EphStore *s, uint32_t base)
+{
+    uint8_t data[64];
+    if (!s->ops->read(base, data, sizeof(data))) return false;
+    if (!memcmp(data, "L4E1", 4)) return true;
+    for (uint32_t offset = 0; offset < L4S_EPH_BANK_SIZE; offset += sizeof(data)) {
+        if (!s->ops->read(base + offset, data, sizeof(data))) return false;
+        for (unsigned i = 0; i < sizeof(data); ++i)
+            if (data[i] != 0xff) return false;
+    }
+    return true;
+}
+
 bool L4S_EphStoreBegin(L4S_EphStore *s, uint32_t transaction, uint32_t size, uint32_t expected)
 {
     if (!transaction || size < L4S_EPH_BANK_HEADER || size > L4S_EPH_BANK_SIZE ||
         expected != s->bank.generation || L4S_EphStoreBusy(s) || s->ops->busy()) return false;
     s->destination = s->active == L4S_EPH_BANK_A ? L4S_EPH_BANK_B : L4S_EPH_BANK_A;
-    /* This range is now explicitly allocated to L4E1, not an overlay slot. */
+    if (!bank_owned(s, s->destination)) return false;
     s->transaction = transaction;
     s->size = size;
-    s->offset = s->erased = 0;
+    s->offset = 0;
+    s->erased = 4096;
     s->cancel = false;
     s->phase = EPH_ERASE;
     return true;
@@ -114,8 +130,9 @@ void L4S_EphStoreTick(L4S_EphStore *s, uint32_t now)
     }
     Reader reader = {s->ops, s->destination};
     if (s->phase == EPH_ERASE) {
-        if (s->erased >= s->size) { s->phase = EPH_UPLOAD; return; }
-        if (!s->ops->erase(s->destination + s->erased)) { s->phase = EPH_FAILED; return; }
+        if (s->erased > L4S_EPH_BANK_SIZE) { s->phase = EPH_UPLOAD; return; }
+        const uint32_t offset = s->erased == L4S_EPH_BANK_SIZE ? 0 : s->erased;
+        if (!s->ops->erase(s->destination + offset)) { s->phase = EPH_FAILED; return; }
         s->erased += 4096;
         pending(s, 0, now);
     } else if (s->phase == EPH_VERIFY) {

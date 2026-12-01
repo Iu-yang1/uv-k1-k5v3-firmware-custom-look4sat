@@ -104,6 +104,37 @@ add_subdirectory(App)
 target_link_libraries(${EXE_NAME} Core App)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+option(ENABLE_L4S_RENDER_BANKS "Link L4S cold display pages into external resource banks" ON)
+option(ENABLE_OVERLAY_8K "Use 8 KiB contiguous app execution workspace (L4S)" OFF)
+if(ENABLE_OVERLAY_8K)
+    if(NOT ENABLE_L4S_CONTROL OR NOT ENABLE_FEAT_F4HWN_MULTIBOOT_OVERLAY)
+        message(FATAL_ERROR "8 KiB execution requires the L4S multiboot profile")
+    endif()
+    target_compile_definitions(${EXE_NAME} PRIVATE ENABLE_OVERLAY_8K)
+    target_link_options(${EXE_NAME} PRIVATE "-Wl,--defsym=__overlay_workspace_size=8192")
+endif()
+if(ENABLE_L4S_CONTROL AND ENABLE_FEAT_F4HWN_FW_ASSETS AND ENABLE_FEAT_F4HWN_OVERLAY_APPS AND ENABLE_L4S_RENDER_BANKS)
+    set(L4S_RENDER_GENERATED "${CMAKE_CURRENT_BINARY_DIR}/render-banks/render_assets.c")
+    add_custom_command(
+        OUTPUT "${L4S_RENDER_GENERATED}"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/l4s/build-render-banks.py"
+                --cc "${CMAKE_C_COMPILER}" --objcopy "${CMAKE_OBJCOPY}"
+                --root "${CMAKE_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/render-banks"
+                --out "${L4S_RENDER_GENERATED}"
+        DEPENDS tools/l4s/build-render-banks.py App/ui/l4s_render_bank.c
+                App/ui/l4s_render_bank.ld App/ui/l4s_render.inc App/ui/l4s_render.h
+                App/app/l4s_menu_value.inc
+                App/ui/menu_value_bank.c App/ui/menu_value.h App/ui/menu_value.inc
+                App/ui/menu_layout_bank.c App/ui/menu_layout.h App/ui/menu_layout.inc
+                App/app/l4s_ephemeris_bank.c App/app/l4s_ephemeris.h App/app/l4s_ephemeris.inc
+                App/app/l4s_ephemeris.c App/app/l4s_eph_store.c App/app/l4s_eph_store.h App/app/l4s_eph_runtime.h
+                App/apps/pack_banked_app.py App/apps/pack_app.py
+                App/app/l4s_protocol.h App/app/l4s_settings.h App/app/l4s_store.h
+                App/app/l4s_macros.h App/helper/rssi.h App/fw_code.h App/driver/keyboard.h
+        VERBATIM)
+    target_sources(${EXE_NAME} PRIVATE "${L4S_RENDER_GENERATED}" App/fw_code.c)
+    target_compile_definitions(${EXE_NAME} PRIVATE ENABLE_L4S_RENDER_BANKS)
+endif()
 set(PRINTF_FORMAT_CHECK_ARGS
     --source-root "${CMAKE_SOURCE_DIR}/App"
 )

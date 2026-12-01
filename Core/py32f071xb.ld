@@ -69,7 +69,7 @@ FLASH (rx)      : ORIGIN = 0x08002800, LENGTH = 118K
    not exist on the MCU. The section is stripped from the .bin/.hex images and
    shipped as an asset pack instead (see App/fw_assets.h). 16 KiB zone minus
    the 32-byte pack header. */
-FW_ASSETS (r)   : ORIGIN = 0x90000000, LENGTH = 16K - 32
+FW_ASSETS (r)   : ORIGIN = 0x90000000, LENGTH = 24K - 32
 }
 
 /* Define output sections */
@@ -228,8 +228,9 @@ SECTIONS
 
   ASSERT(__mb_ramfunc_size <= __mb_workspace_size,
          "Multiboot RAM stub does not fit in PY25Q16 sector-cache overlay")
-  ASSERT((__mb_ramfunc_size == 0) || (__mb_workspace_size == 0x1000),
-         "Multiboot overlay workspace is not the 4 KiB sector cache")
+  ASSERT((__mb_ramfunc_size == 0) ||
+         (__mb_workspace_size == (DEFINED(__overlay_workspace_size) ? __overlay_workspace_size : 0x1000)),
+         "Multiboot overlay workspace does not match configured execution size")
   ASSERT((__mb_ramfunc_size == 0) ||
          (ADDR(.mb_ramfunc) == ADDR(.mb_workspace)),
          "Multiboot RAM stub and workspace do not share the same VMA")

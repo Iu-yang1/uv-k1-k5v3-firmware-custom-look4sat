@@ -9,6 +9,8 @@ class DisplayTest(unittest.TestCase):
         self.fw=Firmware()
         self.seq=0
         self.send(OPEN)
+        self.fw.lib.Host_Key.argtypes=[ctypes.c_uint,ctypes.c_bool]
+        self.fw.lib.Host_DisplayFont.argtypes=[ctypes.c_uint8]
         self.fw.lib.Host_Render.argtypes=[ctypes.c_void_p]
         self.fw.lib.Host_DisplayText.argtypes=[ctypes.c_uint]
         self.fw.lib.Host_DisplayText.restype=ctypes.c_char_p
@@ -30,9 +32,9 @@ class DisplayTest(unittest.TestCase):
         self.send(MODE,b'\0\0\0')
         self.pair()
         lines=self.render()
-        self.assertEqual('RX 435.10001',lines[2])
-        self.assertEqual('TX 145.90000',lines[4])
-        self.assertIn('FM',lines[0])
+        self.assertEqual('RX 435.100',lines[1]);self.assertEqual('FM 01',lines[2])
+        self.assertEqual('TX 145.900',lines[3]);self.assertEqual('FM 00',lines[4])
+        self.assertIn('EXT',lines[0])
         self.assertIn('MENU',lines[6])
 
     def test_voice_tx_hold_rejects_retune_and_keeps_displayed_pair(self):
@@ -40,7 +42,7 @@ class DisplayTest(unittest.TestCase):
         self.send(PTT,b'\1'+struct.pack('<I',1))
         self.assertEqual(4,self.pair(rx=435110000,revision=2)[5])
         lines=self.render()
-        self.assertEqual('RX 435.10001',lines[2])
+        self.assertEqual('RX 435.100',lines[1]);self.assertEqual('FM 01',lines[2])
         self.assertIn('HOLD',lines[6])
         self.send(STOP)
         self.assertNotIn('HOLD',self.render()[6])
@@ -55,8 +57,8 @@ class DisplayTest(unittest.TestCase):
     def test_receive_only_and_largest_rx_frequency_fit_screen(self):
         self.pair(rx=1300000000,tx=0,enabled=0)
         lines=self.render()
-        self.assertEqual('RX 1300.00000',lines[2])
-        self.assertEqual('TX DISABLED',lines[4])
+        self.assertEqual('RX 1300.000',lines[1]);self.assertEqual('FM 00',lines[2])
+        self.assertEqual('RX ONLY',lines[4])
 
     def test_physical_ptt_has_its_own_source_label(self):
         self.send(MODE,b'\0\0\0');self.pair()
@@ -67,8 +69,8 @@ class DisplayTest(unittest.TestCase):
         self.pair()
         self.send(CONTEXT,struct.pack('<Hh16s',1370,-340,b'DOSAAF-85'))
         lines=self.render()
-        self.assertEqual('DOSAAF-85 FM',lines[0])
-        self.assertEqual('A137 E-34 ---dBm',lines[1])
+        self.assertEqual('DOSAAF-85 EXT',lines[0])
+        self.assertEqual('A137 E-34 ---dBm',lines[5])
         self.send(CONTEXT,struct.pack('<Hh16s',3599,900,b'ABCDEFGHIJKLMNOP'))
         self.render()  # Longest name / angular extrema remain inside the LCD.
 
@@ -83,16 +85,53 @@ class DisplayTest(unittest.TestCase):
     def test_invalid_context_does_not_replace_valid_display(self):
         self.send(CONTEXT,struct.pack('<Hh16s',1000,200,b'ISS'))
         self.assertEqual(5,self.send(CONTEXT,struct.pack('<Hh16s',3600,200,b'BAD'))[5])
-        self.assertEqual('ISS FM',self.render()[0])
+        self.assertEqual('ISS EXT',self.render()[0])
 
     def test_mode_and_ctcss_remain_visible_before_transmission(self):
         self.send(MODE,b'\0\0\0');self.pair()
         self.send(TONE,struct.pack('<H',670))
-        self.assertIn('FM',self.render()[0])
+        self.assertIn('FM',self.render()[2])
         self.assertIn('T67.0',self.render()[6])
         self.send(MODE,b'\3\3\0')
-        self.assertIn('CW',self.render()[0])
+        self.assertIn('CW',self.render()[4]);self.assertIn('USB',self.render()[2])
         self.assertIn('Toff Roff',self.render()[6])
+
+    def test_native_digit_families_and_10hz_boundaries(self):
+        self.send(MODE,b'\0\0\0')
+        for revision,hz in enumerate((18000000,145850010,999999990,1000000000,1300000000),1):
+            self.pair(rx=hz,revision=revision)
+            for font in range(12):
+                self.fw.lib.Host_DisplayFont(font)
+                lines=self.render()
+                self.assertEqual('RX '+f'{hz/1e6:.5f}'[:-2],lines[1])
+                self.assertTrue(lines[2].endswith(f'{hz/1e6:.5f}'[-2:]))
+
+    def test_polar_and_delta_are_read_only_and_tx_returns_to_vfo(self):
+        self.send(MODE,b'\0\0\0')
+        from protocol import PROFILE
+        self.send(PROFILE,b'\1'+struct.pack('<IIHI',435100000,145900000,100,0))
+        self.pair(rx=435101230)
+        lib=self.fw.lib
+        writes=lib.Host_Writes()
+        lib.Host_Key(5,True);lib.Host_Key(5,False)
+        for az,el in ((0,0),(900,450),(1800,900),(2700,0),(3599,-1)):
+            self.send(CONTEXT,struct.pack('<Hh16s',az,el,b'SO-50'))
+            lines=self.render()
+            self.assertIn('POLAR',lines[6])
+            if el<0:self.assertIn('BELOW HORIZON',lines[4])
+        lib.Host_Key(6,True);lib.Host_Key(6,False)
+        lines=self.render()
+        self.assertIn('RX B 435.10000',lines[1])
+        self.assertIn('DELTA +1230 CORR +0',lines[2])
+        self.assertIn('STEP 100 Hz',lines[5])
+        self.assertEqual(writes,lib.Host_Writes())
+        self.assertEqual(0,lib.Host_LocalPtt(1,10))
+        self.assertIn('HOLD',self.render()[5])
+        self.assertIn('RX 435.101',self.render()[1])
+        lib.Host_LocalPtt(0,10)
+        self.pair(rx=435101230,revision=2)
+        lib.Host_Key(7,True);lib.Host_Key(7,False)
+        self.assertIn('RX 435.101',self.render()[1])
 
     def test_menu_pages_are_bounded_and_have_power_mode_tone_cw_entries(self):
         self.lib=self.fw.lib

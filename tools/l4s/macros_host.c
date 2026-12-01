@@ -8,6 +8,7 @@
 #endif
 static uint8_t banks[8192];
 static L4S_Macros macros;
+static uint8_t workspace[L4S_MACRO_WORKSPACE_BYTES];
 static unsigned waiting,writes,erases;
 static int cut=-1;
 static void read_flash(uint32_t address,void *out,unsigned n){memcpy(out,banks+address-L4S_MACRO_A,n);}
@@ -25,8 +26,8 @@ static bool program(uint32_t address,const void *data,unsigned n){
 }
 static const L4S_StoreOps ops={read_flash,erase,program,busy,NULL};
 const L4S_Macros *L4S_GetMacros(void){return &macros;}
-EXPORT void Host_MacrosReset(void){memset(banks,0xff,sizeof(banks));waiting=writes=erases=0;cut=-1;L4S_MacrosInit(&macros,&ops);}
-EXPORT void Host_MacrosRestart(void){waiting=0;L4S_MacrosInit(&macros,&ops);}
+EXPORT void Host_MacrosReset(void){memset(banks,0xff,sizeof(banks));waiting=writes=erases=0;cut=-1;L4S_MacrosInit(&macros,&ops,workspace);}
+EXPORT void Host_MacrosRestart(void){waiting=0;L4S_MacrosInit(&macros,&ops,workspace);}
 EXPORT void Host_MacrosTick(uint32_t now,uint32_t session){if(waiting)waiting--;L4S_MacrosTick(&macros,now,session);}
 EXPORT void Host_MacrosConfirm(void){L4S_MacrosConfirm(&macros);}
 EXPORT void Host_MacrosCancel(void){L4S_MacrosCancel(&macros);}

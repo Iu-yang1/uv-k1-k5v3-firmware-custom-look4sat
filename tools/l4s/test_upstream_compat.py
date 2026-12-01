@@ -24,7 +24,7 @@ class UpstreamCompatibilityTest(unittest.TestCase):
         l4s = (root / 'App/app/l4s_rssi.c').read_text(encoding='utf-8')
         self.assertIn('RSSI_RawToDbm(raw) + correction_db', l4s)
         self.assertIn('RSSI_DisplayDbm(rssi_dBm)', native)
-        self.assertIn('RSSI_DisplayDbm(s->rssi_dbm)', (root / 'App/ui/l4s.c').read_text(encoding='utf-8'))
+        self.assertIn('RSSI_DisplayDbm(s->rssi_dbm)', (root / 'App/ui/l4s_render.inc').read_text(encoding='utf-8'))
 
     def test_saved_volume_levels_keep_the_original_loudness_curve(self):
         lib = Firmware().lib

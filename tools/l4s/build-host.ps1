@@ -4,7 +4,7 @@ $env:PATH=(Split-Path -Parent $Compiler)+';'+$env:PATH
 $repoRoot=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $hostOutput=Join-Path $repoRoot 'build/host'
 New-Item -ItemType Directory -Path $hostOutput -Force | Out-Null
-& $Compiler -std=c11 -Wall -Wextra -Werror -shared -O2 `
+& $Compiler -std=c11 -Wall -Wextra -Werror -DENABLE_FEAT_F4HWN -DENABLE_FEAT_F4HWN_SET_FNT -DENABLE_FEAT_F4HWN_FW_ASSETS -shared -O2 `
     -I (Join-Path $repoRoot 'App/app') `
     -I (Join-Path $repoRoot 'App') `
     (Join-Path $repoRoot 'App/app/l4s_protocol.c') `
@@ -18,6 +18,7 @@ New-Item -ItemType Directory -Path $hostOutput -Force | Out-Null
     (Join-Path $PSScriptRoot 'io_host.c') `
     (Join-Path $repoRoot 'App/ui/l4s.c') `
     (Join-Path $repoRoot 'App/font.c') `
+    (Join-Path $repoRoot 'App/font_alt.c') `
     (Join-Path $repoRoot 'App/external/printf/printf.c') `
     (Join-Path $PSScriptRoot 'display_host.c') `
     (Join-Path $PSScriptRoot 'host.c') `

@@ -20,7 +20,7 @@ static bool bank_valid(L4S_Store *s,uint32_t base,uint32_t *generation) {
        L4S_Read32(h+16)!=~crc32(0xffffffffu,h,16)) return false;
     uint32_t crc=0xffffffffu;
     for(unsigned offset=0;offset<56u*64;offset+=256) {
-        s->ops->read(base+256+offset,s->page,256);crc=crc32(crc,s->page,256);
+        s->ops->read(base+256+offset,s->workspace->page,256);crc=crc32(crc,s->workspace->page,256);
     }
     if(~crc!=L4S_Read32(h+12)) return false;
     *generation=L4S_Read32(h+8);return true;
@@ -29,12 +29,12 @@ static bool bank_owned(L4S_Store *s,uint32_t base) {
     uint8_t h[5];s->ops->read(base,h,5);
     if(!memcmp(h,"L4SB",4) && h[4]==1) return true;
     for(unsigned offset=0;offset<4096;offset+=256) {
-        s->ops->read(base+offset,s->page,256);if(!blank(s->page,256))return false;
+        s->ops->read(base+offset,s->workspace->page,256);if(!blank(s->workspace->page,256))return false;
     }
     return true;
 }
-void L4S_StoreInit(L4S_Store *s,const L4S_StoreOps *ops) {
-    memset(s,0,sizeof(*s));s->ops=ops;
+void L4S_StoreInit(L4S_Store *s,const L4S_StoreOps *ops,L4S_StoreWorkspace *workspace) {
+    memset(s,0,sizeof(*s));s->ops=ops;s->workspace=workspace;
     uint32_t a=0,b=0;bool av=bank_valid(s,L4S_BANK_A,&a),bv=bank_valid(s,L4S_BANK_B,&b);
     if(av && (!bv || (int32_t)(a-b)>=0)) {s->active=L4S_BANK_A;s->generation=a;}
     else if(bv) {s->active=L4S_BANK_B;s->generation=b;}
@@ -82,14 +82,14 @@ uint8_t L4S_StoreUpsert(L4S_Store *s,const uint8_t key[16],const char *name,cons
     if(s->ops->valid && !s->ops->valid(encoded))return 5;
     if(!s->source_legacy && !memcmp(record,encoded,64))return 0;
     uint8_t result=begin(s,s->generation,transaction,1,true);if(result!=1)return result;
-    s->change_slot=target;memcpy(s->change,encoded,64);return 1;
+    s->change_slot=target;memcpy(s->workspace->change,encoded,64);return 1;
 }
 uint8_t L4S_StoreDelete(L4S_Store *s,const uint8_t key[16],uint32_t expected,uint32_t transaction) {
     uint8_t record[64];int target=-1;
     for(unsigned i=0;i<56;i++){L4S_StoreRead(s,i,record);if(!blank(record,64)&&!memcmp(record+14,key,16)){target=i;break;}}
     if(target<0)return 5;
     uint8_t result=begin(s,expected,transaction,2,false);if(result!=1)return result;
-    s->change_slot=target;memset(s->change,0xff,64);return 1;
+    s->change_slot=target;memset(s->workspace->change,0xff,64);return 1;
 }
 uint8_t L4S_StoreBeginImport(L4S_Store *s,uint32_t expected,uint32_t transaction) {return begin(s,expected,transaction,3,false);}
 static uint8_t delete_slot(L4S_Store *s,unsigned slot,const uint8_t key[16],uint32_t expected,uint32_t transaction) {
@@ -97,7 +97,7 @@ static uint8_t delete_slot(L4S_Store *s,unsigned slot,const uint8_t key[16],uint
     uint8_t record[64];L4S_StoreRead(s,slot,record);
     if(blank(record,64) || memcmp(record+14,key,16))return 9;
     uint8_t result=begin(s,expected,transaction,2,false);if(result!=1)return result;
-    s->change_slot=slot;memset(s->change,0xff,64);return 1;
+    s->change_slot=slot;memset(s->workspace->change,0xff,64);return 1;
 }
 uint8_t L4S_StorePut(L4S_Store *s,unsigned slot,const uint8_t record[64],uint32_t transaction) {
     if(transaction!=s->transaction)return 9;
@@ -110,11 +110,11 @@ uint8_t L4S_StorePut(L4S_Store *s,unsigned slot,const uint8_t record[64],uint32_
         (!L4S_DecodeSatelliteRecord(old,&c) || blank(record,64) || memcmp(old+14,record+14,16)))return 5;
     if(!blank(record,64))for(unsigned i=0;i<slot;i++) {
         uint8_t prior[64];
-        if(i/4==slot/4)memcpy(prior,s->page+(i%4)*64,64);
+        if(i/4==slot/4)memcpy(prior,s->workspace->page+(i%4)*64,64);
         else s->ops->read(s->destination+256+i*64,prior,64);
         if(!blank(prior,64) && !memcmp(prior+14,record+14,16))return 5;
     }
-    memcpy(s->page+(slot%4)*64,record,64);s->crc=crc32(s->crc,record,64);s->slot++;
+    memcpy(s->workspace->page+(slot%4)*64,record,64);s->crc=crc32(s->crc,record,64);s->slot++;
     if(s->slot%4==0) {s->offset=256+(s->slot-4)*64;s->phase=L4S_STORE_COPY;}
     return 0;
 }
@@ -140,29 +140,29 @@ void L4S_StoreTick(L4S_Store *s,uint32_t now) {
         if(!s->ops->erase(s->destination)){fail(s);break;}
         s->pending=true;s->io_started=now;s->phase=L4S_STORE_OWNER;break;
     case L4S_STORE_OWNER:
-        memset(s->page,0xff,32);memcpy(s->page,"L4SB",4);s->page[4]=1;s->page[5]=56;
-        L4S_Write32(s->page+8,s->generation+1);
-        if(program(s,s->destination,s->page,32,now)) {s->offset=256;s->phase=s->kind==3 ? L4S_STORE_UPLOAD : L4S_STORE_COPY;}
+        memset(s->workspace->page,0xff,32);memcpy(s->workspace->page,"L4SB",4);s->workspace->page[4]=1;s->workspace->page[5]=56;
+        L4S_Write32(s->workspace->page+8,s->generation+1);
+        if(program(s,s->destination,s->workspace->page,32,now)) {s->offset=256;s->phase=s->kind==3 ? L4S_STORE_UPLOAD : L4S_STORE_COPY;}
         break;
     case L4S_STORE_COPY:
         if(s->kind!=3) {
             for(unsigned i=0;i<4;i++) {
-                unsigned index=(s->offset-256)/64+i;uint8_t *record=s->page+i*64;
-                L4S_StoreRead(s,index,record);if(index==s->change_slot)memcpy(record,s->change,64);
+                unsigned index=(s->offset-256)/64+i;uint8_t *record=s->workspace->page+i*64;
+                L4S_StoreRead(s,index,record);if(index==s->change_slot)memcpy(record,s->workspace->change,64);
             }
-            s->crc=crc32(s->crc,s->page,256);
+            s->crc=crc32(s->crc,s->workspace->page,256);
         }
-        if(program(s,s->destination+s->offset,s->page,256,now)) {
+        if(program(s,s->destination+s->offset,s->workspace->page,256,now)) {
             s->offset+=256;s->progress=(s->offset-256)*70/(56*64);
             if(s->kind==3)s->phase=L4S_STORE_UPLOAD;
             else if(s->offset==256+56*64){s->offset=0;s->phase=L4S_STORE_VERIFY;}
         }
         break;
     case L4S_STORE_VERIFY: {
-        uint8_t old[64];s->ops->read(s->destination+256+s->offset,s->page,256);
-        s->verify_crc=crc32(s->verify_crc,s->page,256);
+        uint8_t old[64];s->ops->read(s->destination+256+s->offset,s->workspace->page,256);
+        s->verify_crc=crc32(s->verify_crc,s->workspace->page,256);
         for(unsigned i=0;i<4;i++) {
-            L4S_StoreRead(s,s->offset/64+i,old);uint8_t *record=s->page+i*64;
+            L4S_StoreRead(s,s->offset/64+i,old);uint8_t *record=s->workspace->page+i*64;
             if(memcmp(old,record,64)) {
                 if(blank(old,64))s->added++;else if(blank(record,64))s->deleted++;else s->replaced++;
             }
@@ -174,21 +174,21 @@ void L4S_StoreTick(L4S_Store *s,uint32_t now) {
         }break;
     }
     case L4S_STORE_HEADER:
-        memset(s->page,0xff,32);memcpy(s->page,"L4SB",4);s->page[4]=1;s->page[5]=56;
-        L4S_Write32(s->page+8,s->generation+1);L4S_Write32(s->page+12,~s->crc);
-        L4S_Write32(s->page+16,~crc32(0xffffffffu,s->page,16));
-        if(program(s,s->destination,s->page,32,now))s->phase=L4S_STORE_COMMIT;
+        memset(s->workspace->page,0xff,32);memcpy(s->workspace->page,"L4SB",4);s->workspace->page[4]=1;s->workspace->page[5]=56;
+        L4S_Write32(s->workspace->page+8,s->generation+1);L4S_Write32(s->workspace->page+12,~s->crc);
+        L4S_Write32(s->workspace->page+16,~crc32(0xffffffffu,s->workspace->page,16));
+        if(program(s,s->destination,s->workspace->page,32,now))s->phase=L4S_STORE_COMMIT;
         break;
     case L4S_STORE_COMMIT: {
         uint8_t header[32];s->ops->read(s->destination,header,32);
         if(header[31]==0xff && !s->committing) {
-            if(memcmp(header,s->page,31)){fail(s);break;}
-            s->committing=true;s->page[31]=0xa5;program(s,s->destination+31,s->page+31,1,now);break;
+            if(memcmp(header,s->workspace->page,31)){fail(s);break;}
+            s->committing=true;s->workspace->page[31]=0xa5;program(s,s->destination+31,s->workspace->page+31,1,now);break;
         }
         uint32_t generation;
         if(!bank_valid(s,s->destination,&generation)){fail(s);break;}
         s->active=s->destination;s->source_legacy=false;s->generation=generation;s->used=0;
-        for(unsigned i=0;i<56;i++){L4S_StoreRead(s,i,s->page);if(!blank(s->page,64))s->used++;}
+        for(unsigned i=0;i<56;i++){L4S_StoreRead(s,i,s->workspace->page);if(!blank(s->workspace->page,64))s->used++;}
         s->phase=L4S_STORE_DONE;s->progress=100;break;
     }
     default:break;

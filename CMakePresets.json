@@ -232,6 +232,15 @@
             }
         },
         {
+            "name": "L4S8K",
+            "inherits": "L4S",
+            "cacheVariables": {
+                "TARGET": "look4sat.f4hwn630.8k",
+                "EDITION_STRING": "Look4Sat8K",
+                "ENABLE_OVERLAY_8K": true
+            }
+        },
+        {
             "name": "FieldOps",
             "inherits": "Fusion",
             "cacheVariables": {
@@ -329,6 +338,10 @@
         {
             "name": "L4S",
             "configurePreset": "L4S"
+        },
+        {
+            "name": "L4S8K",
+            "configurePreset": "L4S8K"
         },
         {
             "name": "FieldOps",

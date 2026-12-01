@@ -54,6 +54,18 @@ class IoTest(unittest.TestCase):
         self.assertFalse(self.lib.Host_Send(b'x'*129,129,True))
         self.assertEqual(0,self.lib.Host_Submits())
 
+    def test_legacy_and_l4s_reply_share_endpoint_ownership(self):
+        self.lib.Host_SendCommand.argtypes=[ctypes.c_void_p,ctypes.c_size_t]
+        self.lib.Host_SendCommand.restype=ctypes.c_bool
+        self.assertTrue(self.lib.Host_SendCommand(b'x'*152,152))
+        self.assertFalse(self.lib.Host_Send(b'reply',5,True))
+        self.assertEqual(b'x'*152,bytes(self.lib.Host_ReplyData()[:152]))
+        self.lib.Host_ReplyDone()
+        self.assertFalse(self.lib.Host_SendCommand(b'x'*153,153))
+        self.assertTrue(self.lib.Host_Send(b'reply',5,True))
+        self.assertFalse(self.lib.Host_SendCommand(b'y'*152,152))
+        self.assertEqual(b'reply',bytes(self.lib.Host_ReplyData()[:5]))
+
     def test_multi_packet_settings_reply_keeps_owned_bytes_until_completion(self):
         reply=self.send(SETTINGS)
         wire=frame(reply)

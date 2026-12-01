@@ -18,7 +18,7 @@
 enum {
     L4S_HELLO = 0x0700, L4S_OPEN, L4S_KEEPALIVE, L4S_CLOSE,
     L4S_STATUS, L4S_PAIR, L4S_MODE, L4S_TONE, L4S_PTT, L4S_CW, L4S_STOP, L4S_CONTEXT, L4S_SETTINGS, L4S_PROFILE, L4S_PROFILE_STORE,
-    L4S_CW_OPTIONS,L4S_MACROS,L4S_DIAGNOSTICS,L4S_PASS_INFO
+    L4S_CW_OPTIONS,L4S_MACROS,L4S_DIAGNOSTICS,L4S_PASS_INFO,L4S_EPHEMERIS_LEGACY,L4S_EPHEMERIS
 };
 enum {
     L4S_APPLIED, L4S_ACCEPTED, L4S_BAD_LENGTH, L4S_BAD_SESSION, L4S_BUSY,
@@ -30,7 +30,7 @@ enum { L4S_TX_OFF, L4S_TX_VOICE, L4S_TX_CW, L4S_TX_LOCAL };
 enum { L4S_CW_IDLE, L4S_CW_QUEUED, L4S_CW_SENDING, L4S_CW_DONE, L4S_CW_CANCELLED, L4S_CW_FAILED };
 enum { L4S_CAP_PAIR = 1u, L4S_CAP_PTT = 2u, L4S_CAP_CW = 4u, L4S_CAP_TONE = 8u,
        L4S_CAP_LIVE_FM = 16u, L4S_CAP_LIVE_CW = 32u, L4S_CAP_CONTEXT = 64u, L4S_CAP_SETTINGS = 128u, L4S_CAP_PROFILES = 256u, L4S_CAP_STORE = 512u,
-       L4S_CAP_CW_OPTIONS=1024u,L4S_CAP_MACROS=2048u,L4S_CAP_DIAGNOSTICS=4096u,L4S_CAP_PASS_INFO=8192u,L4S_CAP_FOUR_MACROS=16384u };
+       L4S_CAP_CW_OPTIONS=1024u,L4S_CAP_MACROS=2048u,L4S_CAP_DIAGNOSTICS=4096u,L4S_CAP_PASS_INFO=8192u,L4S_CAP_FOUR_MACROS=16384u,L4S_CAP_EPHEMERIS=65536u };
 
 typedef struct {
     uint32_t rx_hz, tx_hz, revision;
@@ -58,6 +58,8 @@ typedef struct {
     bool (*apply_settings)(const L4S_UserConfig *);
     uint8_t (*macros)(const uint8_t *,size_t);
     size_t (*macros_reply)(const uint8_t *,size_t,uint8_t *);
+    uint8_t (*ephemeris)(const uint8_t *,size_t);
+    size_t (*ephemeris_reply)(uint8_t *);
 } L4S_Ops;
 
 typedef struct {
@@ -87,8 +89,13 @@ typedef struct {
     int16_t rssi_dbm;
     uint32_t rssi_sampled_at;
     bool local_macro;
+    uint8_t tracking_view; /* 0 live, 1 polar, 2 details */
+    bool cached_preview;
+    bool local_tracking; /* cached ephemeris provider, not a USB session */
 } L4S_State;
 
+static inline bool L4S_Tracking(const L4S_State *s){return s->session || s->local_tracking;}
+bool L4S_StartLocal(L4S_State *s,uint32_t now);
 void L4S_Init(L4S_State *s, const L4S_Ops *ops);
 void L4S_Tick(L4S_State *s, uint32_t now);
 void L4S_Abort(L4S_State *s, uint8_t reason);

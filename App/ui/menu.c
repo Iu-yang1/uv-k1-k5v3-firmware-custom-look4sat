@@ -49,6 +49,16 @@
 #include "menu.h"
 #include "ui.h"
 #include "welcome.h"
+#include "menu_value.h"
+#include "menu_layout.h"
+#ifdef ENABLE_L4S_RENDER_BANKS
+#include "fw_code.h"
+extern const FW_CodeImage native_menu_value_image;
+extern const FW_CodeImage native_menu_layout_image;
+#else
+#include "menu_value.inc"
+#include "menu_layout.inc"
+#endif
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
     #include "driver/mb_flash.h"
     #include "multiboot.h"
@@ -467,6 +477,37 @@ bool    gIsInSubMenu;
 uint8_t gMenuCursor;
 uint8_t gMenuIndices[ARRAY_SIZE(MenuListId)]; // Etape 1: table position affichee -> index MenuList (vue courante)
 
+#if defined(ENABLE_FEAT_F4HWN_MENU_CAT) || (defined(ENABLE_FEAT_F4HWN) && defined(ENABLE_CUSTOM_MENU_LAYOUT))
+/* Category and item views use the same wrapping list and label renderer. */
+static __attribute__((noinline)) void UI_MENU_DrawList(const char *names,uint8_t width,
+                          const uint8_t *order,int count,int cur,
+                          bool submenu,bool category)
+{
+    char name[9];
+    if(cur<0 || cur>=count)return;
+    if(!submenu){
+        int prev=cur-1;if(prev<0)prev=count-1;
+        int next=cur+1;if(next>=count)next=0;
+        if(!category || count>1){
+            FW_ASSETS_ReadStr(name,names+order[prev]*width,width);
+            UI_PrintStringSmallNormal(name,0,0,1);
+        }
+        FW_ASSETS_ReadStr(name,names+order[cur]*width,width);
+        UI_PrintString(name,0,0,2,8);
+        if(!category || count>1){
+            FW_ASSETS_ReadStr(name,names+order[next]*width,width);
+            UI_PrintStringSmallNormal(name,0,0,4);
+        }
+    }else{
+        FW_ASSETS_ReadStr(name,names+order[cur]*width,width);
+        UI_PrintString(name,0,0,0,8);
+    }
+    snprintf(name,sizeof(name),"%02u/%02u",1+cur,count);
+    UI_PrintStringSmallNormal(name,6,0,6);
+}
+
+#endif
+
 int UI_MENU_GetCurrentMenuId() {
 #ifdef ENABLE_FEAT_F4HWN_MENU_CAT
     if (gMenuLevel == MENU_LEVEL_CAT)
@@ -675,27 +716,8 @@ static void UI_MENU_DrawCategories(void)
     for (uint8_t i = 0; i < sep; i += 2)
         gFrameBuffer[5][i] = 0x40;
 
-    const int count = gMenuListCount;
-    const int cur   = gMenuCursor;
-
-    int prev = cur - 1; if (prev < 0)      prev = count - 1;
-    int next = cur + 1; if (next >= count) next = 0;
-
-    if (count > 1)
-    {
-        FW_ASSETS_STRCPY(str, CategoryNames, gCatOrder[prev]);
-        UI_PrintStringSmallNormal(str, 0, 0, 1);
-    }
-    FW_ASSETS_STRCPY(str, CategoryNames, gCatOrder[cur]);
-    UI_PrintString(str, 0, 0, 2, 8);
-    if (count > 1)
-    {
-        FW_ASSETS_STRCPY(str, CategoryNames, gCatOrder[next]);
-        UI_PrintStringSmallNormal(str, 0, 0, 4);
-    }
-
-    snprintf(str, sizeof(str), "%02u/%02u", 1 + cur, count);
-    UI_PrintStringSmallNormal(str, 6, 0, 6);
+    const int cur = gMenuCursor;
+    UI_MENU_DrawList(&CategoryNames[0][0],sizeof(CategoryNames[0]),gCatOrder,gMenuListCount,cur,false,true);
 
     snprintf(str, sizeof(str), "%02u", UI_MENU_CategoryItemCount(gCatOrder[cur]));
     UI_PrintString(str, x1, x2, 1, 8);
@@ -831,64 +853,107 @@ static void UI_MENU_DrawFixedCapsule(const char *text, uint8_t cap_left,
     }
 }
 
-static void UI_MENU_DrawScanMixSummary(const uint8_t area_x1,
-                                       const uint8_t area_x2)
+static const MenuLayoutOps menu_layout_ops={
+    .small=UI_PrintStringSmallNormal,.bold=UI_PrintStringSmallBold,
+    .large=UI_PrintString,.cw=UI_PrintStringCW,.capsule=UI_MENU_DrawFixedCapsule,
+    .empty_name=IsEmptyName,.format=snprintf_
+};
+static void UI_MENU_RunLayout(const MenuLayoutContext *c)
 {
-    const uint8_t label_w = 35u;
-    const uint8_t count_w = 23u;
-    const uint8_t gap = 4u;
-    const uint8_t pair_w = label_w + gap + count_w;
-    const uint8_t label_x = (uint8_t)(area_x1 +
-                                      ((area_x2 - area_x1 + 1u - pair_w) / 2u));
-    uint32_t mask = gEeprom.SCAN_LIST_MIX_MASK & SCAN_LIST_MIX_MASK_ALL;
-    uint8_t selected = 0;
-    char count[6];
-
-    while (mask != 0u) {
-        selected += (uint8_t)(mask & 1u);
-        mask >>= 1;
-    }
-
-    snprintf(count, sizeof(count), "%02u/%02u", (unsigned)selected,
-            (unsigned)MR_CHANNELS_LIST);
-    UI_MENU_DrawFixedCapsule("SELECTED", label_x, label_w, 6u * 8u + 1u);
-    UI_MENU_DrawFixedCapsule(count, (uint8_t)(label_x + label_w + gap),
-                             count_w, 6u * 8u + 1u);
+#ifdef ENABLE_L4S_RENDER_BANKS
+    if(!FW_CODE_Run(&native_menu_layout_image,c) && c->mode==ML_VALUE_TEXT)
+        UI_PrintString(c->input.value.text,c->x1,c->x2,2,8);
+#else
+    menu_layout_render(c);
+#endif
 }
-
+static void UI_MENU_DrawScanMixSummary(uint8_t x1,uint8_t x2)
+{
+    const MenuLayoutContext c={
+        .ops=&menu_layout_ops,.input.scan={gListName,gEeprom.SCAN_LIST_MIX_MASK & SCAN_LIST_MIX_MASK_ALL,0,MR_CHANNELS_LIST},
+        .mode=ML_SCAN_SUMMARY,.x1=x1,.x2=x2
+    };
+    UI_MENU_RunLayout(&c);
+}
 static void UI_MENU_DrawScanMixEditor(void)
 {
-    char text[9];
-
-    // Keep the cursor centred, with two neighbouring lists above and below.
-    for (int8_t row = -2; row <= 2; row++) {
-        const uint8_t index = (uint8_t)((gScanMixEditorCursor + row +
-                                        MR_CHANNELS_LIST) % MR_CHANNELS_LIST);
-        const uint8_t line = (uint8_t)(3 + row);
-        const char *name = gListName[index];
-
-        if (IsEmptyName(name, sizeof(gListName[0])))
-            snprintf(text, sizeof(text), "%02u", (unsigned)(index + 1));
-        else
-            snprintf(text, sizeof(text), "%02u (%.3s)", (unsigned)(index + 1), name);
-
-        // The longest label ends at x=109; the compact ON capsule stays right-aligned.
-        if (row == 0) {
-            UI_PrintStringSmallBold(text, 54, 0, line);
-        } else {
-            UI_PrintStringSmallNormal(text, 54, 0, line);
-        }
-
-        if (gScanMixEditorMask & (1u << index))
-            UI_MENU_DrawFixedCapsule("ON", 115, 11, (uint8_t)(line * 8u + 1u));
-    }
+    const MenuLayoutContext c={
+        .ops=&menu_layout_ops,.input.scan={gListName,gScanMixEditorMask,gScanMixEditorCursor,MR_CHANNELS_LIST},
+        .mode=ML_SCAN_EDIT
+    };
+    UI_MENU_RunLayout(&c);
+}
+static void UI_MENU_DrawValueText(char *text,bool cw_first,uint8_t x1,uint8_t x2)
+{
+    const MenuLayoutContext c={
+        .ops=&menu_layout_ops,.input.value={text,cw_first},
+        .mode=ML_VALUE_TEXT,.x1=x1,.x2=x2
+    };
+    UI_MENU_RunLayout(&c);
 }
 
 // Name of MenuList entry `index`, read into `buffer` (MENU_NAME_SIZE bytes).
+#if !defined(ENABLE_CUSTOM_MENU_LAYOUT) || !defined(ENABLE_FEAT_F4HWN)
 static const char *UI_MENU_Name(uint8_t index, char *buffer)
 {
     FW_ASSETS_STRCPY(buffer, MenuListName, index);
     return buffer;
+}
+#endif
+
+/* One indexed asset read replaces repeated resident switch branches. The
+ * table itself uses the same validated firmware asset pack as its strings.
+ * A zero width means the item needs the original special renderer. */
+typedef struct {
+    const char *text;
+    uint8_t width;
+} MenuChoice;
+
+static const MenuChoice menu_choices[] FW_ASSET = {
+#define MENU_CHOICE(id, table) [id] = { (table)[0], sizeof((table)[0]) },
+#include "menu_choices.def"
+#undef MENU_CHOICE
+};
+
+static bool UI_MENU_CopyChoice(unsigned id, int32_t selection, char *out)
+{
+    if (id >= ARRAY_SIZE(menu_choices))
+        return false;
+    MenuChoice choice;
+    FW_ASSETS_Read(&menu_choices[id], &choice, sizeof(choice));
+    if (!choice.width)
+        return false;
+    FW_ASSETS_ReadStr(out, choice.text + selection * choice.width, choice.width);
+    return true;
+}
+
+static const uint8_t menu_format_kind[] = {
+#define MENU_FORMAT(id, kind) [id] = kind,
+#include "menu_value.def"
+#undef MENU_FORMAT
+};
+
+static bool UI_MENU_FormatValue(unsigned id,int32_t value,char *text,
+                                uint8_t *line,uint8_t *min,uint8_t *max)
+{
+    if(id >= ARRAY_SIZE(menu_format_kind) || !menu_format_kind[id])
+        return false;
+    char off[4] = "";
+    if(!value)
+        FW_ASSETS_STRCPY(off,gSubMenu_OFF_ON,0);
+    const MenuValueContext c = {
+        .value=value,.kind=menu_format_kind[id],.text=text,
+        .gauge_line=line,.gauge_min=min,.gauge_max=max,
+        .off=off,.format=snprintf_
+    };
+#ifdef ENABLE_L4S_RENDER_BANKS
+    /* A failed/missing asset pack must not prevent changing a parameter. */
+    if(!FW_CODE_Run(&native_menu_value_image,&c))
+        snprintf(text,64,"%d",value);
+#else
+    menu_value_render(&c);
+#endif
+    return true;
 }
 
 void UI_DisplayMenu(void)
@@ -896,9 +961,11 @@ void UI_DisplayMenu(void)
     const unsigned int menu_list_width = 6; // max no. of characters on the menu list (left side)
     const unsigned int menu_item_x1    = (8 * menu_list_width) + 2;
     const unsigned int menu_item_x2    = LCD_WIDTH - 1;
+#if !defined(ENABLE_CUSTOM_MENU_LAYOUT) || !defined(ENABLE_FEAT_F4HWN)
     unsigned int       i;
-    char               String[64];  // bigger cuz we can now do multi-line in one string (use '\n' char)
     char               menuName[MENU_NAME_SIZE];
+#endif
+    char               String[64];  // bigger cuz we can now do multi-line in one string (use '\n' char)
     char               top_right_badge[16];
     uint8_t            top_right_badge_line = 1;
 
@@ -931,7 +998,9 @@ void UI_DisplayMenu(void)
     }
 #endif
 
-#ifndef ENABLE_CUSTOM_MENU_LAYOUT
+#if defined(ENABLE_CUSTOM_MENU_LAYOUT) && defined(ENABLE_FEAT_F4HWN)
+    UI_MENU_DrawList(&MenuListName[0][0],sizeof(MenuListName[0]),gMenuIndices,gMenuListCount,gMenuCursor,gIsInSubMenu,false);
+#elif !defined(ENABLE_CUSTOM_MENU_LAYOUT)
         // original menu layout
     for (i = 0; i < 3; i++)
         if (gMenuCursor > 0 || i > 0)
@@ -1039,12 +1108,10 @@ void UI_DisplayMenu(void)
         uint8_t gaugeMax = 0;
     //#endif
 
+    if (!UI_MENU_FormatValue(m,gSubMenuSelection,String,&gaugeLine,&gaugeMin,&gaugeMax) &&
+        !UI_MENU_CopyChoice(m, gSubMenuSelection, String))
     switch (m)
     {
-        case MENU_SQL:
-            snprintf(String, sizeof(String), "%d", gSubMenuSelection);
-            break;
-
         case MENU_MIC:
             {   // display the mic gain in actual dB rather than just an index number
                 const uint8_t mic = gMicGain_dB2[gSubMenuSelection];
@@ -1118,9 +1185,6 @@ void UI_DisplayMenu(void)
             break;
         }
 
-        case MENU_SFT_D:
-            MENU_SET_CHOICES(gSubMenu_SFT_D);
-            goto copy_menu_choice;
 
         case MENU_OFFSET:
             if (!gIsInSubMenu || gInputBoxIndex == 0)
@@ -1172,40 +1236,6 @@ void UI_DisplayMenu(void)
             #endif
             break;
 
-        case MENU_ABR:
-        case MENU_AUTOLK:
-        case MENU_TOT:
-        {
-            if (m != MENU_TOT && gSubMenuSelection == 0)
-            {
-                FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, 0);
-                break;
-            }
-            if (m == MENU_ABR && gSubMenuSelection >= 61)
-            {
-                memcpy(String, "ON", sizeof("ON"));
-                break;
-            }
-
-            int32_t seconds = gSubMenuSelection * 5;
-            gaugeLine = 4;
-            gaugeMin = 1;
-            gaugeMax = 60;
-            if (m == MENU_AUTOLK)
-            {
-                seconds *= 3;
-                gaugeMax = 40;
-            }
-            else if (m == MENU_TOT)
-            {
-                seconds += 5;
-                gaugeMin = 5;
-                gaugeMax = 179;
-            }
-            snprintf(String, sizeof(String), "%02dm:%02ds", seconds / 60, seconds % 60);
-            break;
-        }
-
         case MENU_ABR_MIN:
         case MENU_ABR_MAX:
             snprintf(String, sizeof(String), "%d", gSubMenuSelection);
@@ -1220,43 +1250,9 @@ void UI_DisplayMenu(void)
             snprintf(String, sizeof(String), "%s", gModulationStr[gSubMenuSelection]);
             break;
 
-        case MENU_COMPAND:
-        case MENU_ABR_ON_TX_RX:
-            MENU_SET_CHOICES(gSubMenu_RX_TX);
-            goto copy_menu_choice;
 
-        case MENU_BCL:
-        case MENU_BEEP:
-        case MENU_STE:
-        case MENU_D_ST:
-#ifdef ENABLE_DTMF_CALLING
-        case MENU_D_DCD:
-#endif
-        case MENU_D_LIVE_DEC:
-        #ifdef ENABLE_NOAA
-            case MENU_NOAA_S:
-        #endif
-#ifndef ENABLE_FEAT_F4HWN
-        case MENU_350TX:
-        case MENU_200TX:
-        case MENU_500TX:
-#endif
-        case MENU_350EN:
-#ifndef ENABLE_FEAT_F4HWN
-        case MENU_SCREN:
-#endif
-#ifdef ENABLE_FEAT_F4HWN
-        case MENU_SET_TMR:
-        case MENU_S_PRI:
-#endif
-            MENU_SET_CHOICES(gSubMenu_OFF_ON);
-            goto copy_menu_choice;
 
-#if defined(ENABLE_FEAT_F4HWN) && defined(ENABLE_FEAT_F4HWN_LOGO_SAV)
-        case MENU_SET_SAV:
-            MENU_SET_CHOICES(gSubMenu_SET_SAV);
-            goto copy_menu_choice;
-#endif
+
 
         case MENU_MEM_CH:
         case MENU_1_CALL:
@@ -1350,60 +1346,11 @@ void UI_DisplayMenu(void)
             break;
         }
 
-        case MENU_SAVE:
-            if (gSubMenuSelection == 0)
-                FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, 0);
-            else
-                snprintf(String, sizeof(String), "1:%u", gSubMenuSelection);
-            break;
-
-        case MENU_TDR:
-            MENU_SET_CHOICES(gSubMenu_RXMode);
-            goto copy_menu_choice;
-
         #ifdef ENABLE_VOICE
             case MENU_VOICE:
                 FW_ASSETS_STRCPY(String, gSubMenu_VOICE, gSubMenuSelection);
                 break;
         #endif
-
-        case MENU_SC_REV:
-            if(gSubMenuSelection == 0)
-            {
-                memcpy(String, "STOP", sizeof("STOP"));
-            }
-            else if(gSubMenuSelection < 81)
-            {
-                snprintf(String, sizeof(String), "CARRIER\n%02ds:%03dms", ((gSubMenuSelection * 250) / 1000), ((gSubMenuSelection * 250) % 1000));
-                //#if !defined(ENABLE_SPECTRUM) || !defined(ENABLE_FMRADIO)
-                //ST7565_Gauge(5, 1, 80, gSubMenuSelection);
-                gaugeLine = 5;
-                gaugeMin = 1;
-                gaugeMax = 80;
-                //#endif
-            }
-            else
-            {
-                snprintf(String, sizeof(String), "TIMEOUT\n%02dm:%02ds", (((gSubMenuSelection - 80) * 5) / 60), (((gSubMenuSelection - 80) * 5) % 60));
-                //#if !defined(ENABLE_SPECTRUM) || !defined(ENABLE_FMRADIO)
-                //ST7565_Gauge(5, 80, 104, gSubMenuSelection);
-                gaugeLine = 5;
-                gaugeMin = 80;
-                gaugeMax = 104;
-                //#endif
-            }
-            break;
-
-        case MENU_MDF:
-            MENU_SET_CHOICES(gSubMenu_MDF);
-            goto copy_menu_choice;
-
-        case MENU_RP_STE:
-            if (gSubMenuSelection == 0)
-                FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, 0);
-            else
-                snprintf(String, sizeof(String), "%u*100ms", gSubMenuSelection);
-            break;
 
         case MENU_LIST_CH:
         case MENU_S_LIST:
@@ -1442,27 +1389,6 @@ void UI_DisplayMenu(void)
         }
 
 #ifdef ENABLE_DTMF_CALLING
-        case MENU_D_RSP:
-            MENU_SET_CHOICES(gSubMenu_D_RSP);
-            goto copy_menu_choice;
-
-        case MENU_D_HOLD:
-            snprintf(String, sizeof(String), "%ds", gSubMenuSelection);
-            break;
-#endif
-        case MENU_D_PRE:
-            snprintf(String, sizeof(String), "%d*10ms", gSubMenuSelection);
-            break;
-
-        case MENU_PTT_ID:
-            MENU_SET_CHOICES(gSubMenu_PTT_ID);
-            goto copy_menu_choice;
-
-        case MENU_BAT_TXT:
-            MENU_SET_CHOICES(gSubMenu_BAT_TXT);
-            goto copy_menu_choice;
-
-#ifdef ENABLE_DTMF_CALLING
         case MENU_D_LIST:
             gIsDtmfContactValid = DTMF_GetContact((int)gSubMenuSelection - 1, Contact);
             if (!gIsDtmfContactValid)
@@ -1472,13 +1398,7 @@ void UI_DisplayMenu(void)
             break;
 #endif
 
-        case MENU_PONMSG:
-            MENU_SET_CHOICES(gSubMenu_PONMSG);
-            goto copy_menu_choice;
 
-        case MENU_ROGER:
-            MENU_SET_CHOICES(gSubMenu_ROGER);
-            goto copy_menu_choice;
 
         case MENU_VOL: {
             // SysInf is paginated. Pages appear in this order, only when their
@@ -1609,9 +1529,6 @@ void UI_DisplayMenu(void)
             break;
         }
 
-        case MENU_RESET:
-            MENU_SET_CHOICES(gSubMenu_RESET);
-            goto copy_menu_choice;
 
         case MENU_F_LOCK:
 #ifdef ENABLE_FEAT_F4HWN
@@ -1646,13 +1563,7 @@ void UI_DisplayMenu(void)
             break;
         }
 
-        case MENU_BATTYP:
-            MENU_SET_CHOICES(gSubMenu_BATTYP);
-            goto copy_menu_choice;
 
-        case MENU_SET_NAV:
-            MENU_SET_CHOICES(gSubMenu_SET_NAV);
-            goto copy_menu_choice;
 
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
         case MENU_SET_CFG:
@@ -1678,43 +1589,12 @@ void UI_DisplayMenu(void)
         }
 
 #ifdef ENABLE_CW_MODULATOR
-		case MENU_CW_FREQ:
-			snprintf(String, sizeof(String), "Tone\n%d Hz", 450 + gSubMenuSelection * 50);
-			break;
-
-		case MENU_CW_SIDETONE_LEVEL:
-			if (gSubMenuSelection == 0)
-				memcpy(String, "Tone vol\nOFF", sizeof("Tone vol\nOFF"));
-			else
-				snprintf(String, sizeof(String), "Tone vol\n%u", gSubMenuSelection);
-			break;
-
 		case MENU_CW_KEYER_MODE:
 			snprintf(String, sizeof(String), "%s", gSubMenu_CW_KEYER_MODE[gSubMenuSelection]);
 			break;
 
-		case MENU_CW_KEY_WPM:
-			snprintf(String, sizeof(String), "%d WPM", gSubMenuSelection);
-			break;
-
 		case MENU_CW_KEY_INPUT:
 			snprintf(String, sizeof(String), "%s", gSubMenu_CW_KEY_INPUT[gSubMenuSelection]);
-			break;
-
-		case MENU_CW_BKIN:
-			snprintf(String, sizeof(String), "Break-In\n%s", gSubMenuSelection ? "ON" : "OFF");
-			break;
-
-		case MENU_CW_HANG:
-			snprintf(String, sizeof(String), "Hang\n%d ms", gSubMenuSelection * 10);
-			break;
-
-		case MENU_CW_MSG_REPEAT:
-			snprintf(String, sizeof(String), "%d s", gSubMenuSelection);
-			break;
-
-		case MENU_CW_ROGER_DITS:
-			snprintf(String, sizeof(String), "Dah\n%d dits", gSubMenuSelection);
 			break;
 
 		case MENU_CW_MSG1:
@@ -1763,34 +1643,9 @@ void UI_DisplayMenu(void)
 			break;
 
 #endif
-#ifdef ENABLE_FEAT_F4HWN_SLEEP
-        case MENU_SET_OFF:
-            if(gSubMenuSelection == 0)
-            {
-                FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, 0);
-            }
-            else if(gSubMenuSelection < 121)
-            {
-                snprintf(String, sizeof(String), "%dh:%02dm", (gSubMenuSelection / 60), (gSubMenuSelection % 60));
-                //#if !defined(ENABLE_SPECTRUM) || !defined(ENABLE_FMRADIO)
-                //ST7565_Gauge(4, 1, 120, gSubMenuSelection);
-                gaugeLine = 4;
-                gaugeMin = 1;
-                gaugeMax = 120;
-                //#endif
-            }
-            break;
-#endif
 
 #ifdef ENABLE_FEAT_F4HWN
-        case MENU_SET_PTT:
-            MENU_SET_CHOICES(gSubMenu_SET_PTT);
-            goto copy_menu_choice;
 
-        case MENU_SET_TOT:
-        case MENU_SET_EOT:
-            MENU_SET_CHOICES(gSubMenu_SET_TOT);
-            goto copy_menu_choice;
 
         case MENU_SET_CTR:
             #ifdef ENABLE_FEAT_F4HWN_CTR
@@ -1822,14 +1677,7 @@ void UI_DisplayMenu(void)
             }
             break;
 
-        case MENU_SET_LCK:
-            MENU_SET_CHOICES(gSubMenu_SET_LCK);
-            goto copy_menu_choice;
 
-        case MENU_SET_MET:
-        case MENU_SET_GUI:
-            MENU_SET_CHOICES(gSubMenu_SET_MET);
-            goto copy_menu_choice;
 
         #ifdef ENABLE_FEAT_F4HWN_SET_FNT
             case MENU_SET_FNT:
@@ -1840,11 +1688,6 @@ void UI_DisplayMenu(void)
                 break;
         #endif
 
-        #ifdef ENABLE_FEAT_F4HWN_SCAN_FASTER
-            case MENU_SET_SCN:
-                MENU_SET_CHOICES(gSubMenu_SET_SCN);
-                goto copy_menu_choice;
-        #endif
 
         #ifdef ENABLE_FEAT_F4HWN_AUDIO
             case MENU_SET_AUD:
@@ -1871,11 +1714,6 @@ void UI_DisplayMenu(void)
                 break;
         #endif
 
-        #ifdef ENABLE_FEAT_F4HWN_NARROWER
-            case MENU_SET_NFM:
-                MENU_SET_CHOICES(gSubMenu_SET_NFM);
-                goto copy_menu_choice;
-        #endif
 
         #ifdef ENABLE_FEAT_F4HWN_VOL
             case MENU_SET_VOL:
@@ -1919,64 +1757,7 @@ void UI_DisplayMenu(void)
     //#endif
 
     if (!already_printed)
-    {   // we now do multi-line text in a single string
-
-        unsigned int y;
-        unsigned int lines = 1;
-        unsigned int len   = strlen(String);
-        bool         small = false;
-
-        if (String[0] != '\0')
-        {
-            // count number of lines
-            for (i = 0; i < len; i++)
-            {
-                if (String[i] == '\n' && i < (len - 1))
-                {   // found new line char
-                    lines++;
-                    String[i] = 0;  // null terminate the line
-                }
-            }
-
-            if (lines > 3)
-            {   // use small text
-                small = true;
-                if (lines > 7)
-                    lines = 7;
-            }
-
-            // center vertically'ish
-            /*
-            if (small)
-                y = 3 - ((lines + 0) / 2);  // untested
-            else
-                y = 2 - ((lines + 0) / 2);
-            */
-
-            y = (small ? 3 : 2) - (lines / 2); 
-
-            // draw the text lines
-            for (i = 0; i < len && lines > 0; lines--)
-            {
-                if (small)
-                    UI_PrintStringSmallNormal(String + i, menu_item_x1, menu_item_x2, y);
-                else if (cw_text_first_line && i == 0)
-                    UI_PrintStringCW(String + i, menu_item_x1, menu_item_x2, y);
-                else
-                    UI_PrintString(String + i, menu_item_x1, menu_item_x2, y, 8);
-
-                // look for start of next line
-                while (i < len && String[i] >= 32)
-                    i++;
-
-                // hop over the null term char(s)
-                while (i < len && String[i] < 32)
-                    i++;
-
-                y += small ? 1 : 2;
-            }
-        }
-    }
+        UI_MENU_DrawValueText(String,cw_text_first_line,menu_item_x1,menu_item_x2);
 
     if (m == MENU_S_PRI_CH_1 || m == MENU_S_PRI_CH_2)
     {

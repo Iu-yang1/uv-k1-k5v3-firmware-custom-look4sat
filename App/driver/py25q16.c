@@ -47,10 +47,10 @@ static uint32_t SectorCacheAddr = 0x1000000;
 /* The restore-only RAM stub is copied over this cache immediately before it
  * erases internal flash. A reset always follows, so the cache is never needed
  * again after the overlay becomes active. */
-static uint8_t SectorCache[SECTOR_SIZE]
+static uint8_t SectorCache[PY25Q16_OVERLAY_WORKSPACE_SIZE]
     __attribute__((section(".bss.mb_workspace"), aligned(4), used));
 #else
-static uint8_t SectorCache[SECTOR_SIZE];
+static uint8_t SectorCache[PY25Q16_OVERLAY_WORKSPACE_SIZE];
 #endif
 static uint8_t BlackHole[4] __attribute__((aligned(4)));
 static volatile bool TC_Flag;
@@ -637,13 +637,17 @@ static void PageProgram(uint32_t Addr, const uint8_t *Buf, uint32_t Size, uint8_
 #ifdef ENABLE_L4S_CONTROL
 /* Restricted to the reserved profile banks. No WIP waits in the control main loop. */
 bool PY25Q16_ProfileBusy(void) {return (ReadStatusReg(0)&1)!=0;}
+static bool profile_range(uint32_t a,unsigned n){
+    return (a>=0x012000u&&a<=0x018000u&&n<=0x018000u-a) ||
+           (a>=0x1A9000u&&a<=0x1CA000u&&n<=0x1CA000u-a);
+}
 bool PY25Q16_ProfileEraseStart(uint32_t address) {
-    if((address<0x012000u || address>0x015000u || address%4096) || PY25Q16_ProfileBusy())return false;
+    if((!profile_range(address,4096)||address%4096) || PY25Q16_ProfileBusy())return false;
     if(SectorCacheAddr==address)SectorCacheAddr=0x1000000u;
     WriteEnable();CS_Assert();SPI_WriteByte(0x20);WriteAddr(address);CS_Release();return true;
 }
 bool PY25Q16_ProfileProgramStart(uint32_t address,const void *data,unsigned size) {
-    if(address<0x012000u || address+size>0x016000u || !size || size>256 ||
+    if(!size || size>256 || !profile_range(address,size) ||
         address%256+size>256 || PY25Q16_ProfileBusy())return false;
     if(SectorCacheAddr==address/4096*4096)SectorCacheAddr=0x1000000u;
     WriteEnable();CS_Assert();SPI_WriteByte(2);WriteAddr(address);

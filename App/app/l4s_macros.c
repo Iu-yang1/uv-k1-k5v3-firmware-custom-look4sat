@@ -28,8 +28,8 @@ static bool owned(L4S_Macros *s,uint32_t base){
     for(unsigned n=0;n<4096;n+=256){s->ops->read(base+n,page,256);if(!empty(page,256))return false;}
     return true;
 }
-void L4S_MacrosInit(L4S_Macros *s,const L4S_StoreOps *ops){
-    memset(s,0,sizeof(*s));s->ops=ops;uint32_t a=0,b=0;
+void L4S_MacrosInit(L4S_Macros *s,const L4S_StoreOps *ops,uint8_t draft[L4S_MACRO_WORKSPACE_BYTES]){
+    memset(s,0,sizeof(*s));s->ops=ops;s->draft=draft;uint32_t a=0,b=0;
     bool av=valid_bank(s,L4S_MACRO_A,&a),bv=valid_bank(s,L4S_MACRO_B,&b);
     if(av&&(!bv||(int32_t)(a-b)>=0)){s->active=L4S_MACRO_A;s->generation=a;}
     else if(bv){s->active=L4S_MACRO_B;s->generation=b;}
@@ -86,7 +86,7 @@ void L4S_MacrosTick(L4S_Macros *s,uint32_t now,uint32_t session){
     if(s->pending){if(s->ops->busy()){if((uint32_t)(now-s->io_started)>3000)fail(s);return;}s->pending=false;}
     if(s->cancel&&!s->committing){s->cancel=false;s->phase=L4S_MACRO_CANCELLED;return;}
     uint32_t dest=s->active==L4S_MACRO_A?L4S_MACRO_B:L4S_MACRO_A;
-    const unsigned remaining=sizeof(s->draft)-s->offset;
+    const unsigned remaining=L4S_MACRO_WORKSPACE_BYTES-s->offset;
     const unsigned count=remaining>256?256:remaining;
     switch(s->phase){
     case L4S_MACRO_ERASE:
@@ -94,14 +94,14 @@ void L4S_MacrosTick(L4S_Macros *s,uint32_t now,uint32_t session){
         s->pending=true;s->io_started=now;s->phase=L4S_MACRO_OWNER;break;
     case L4S_MACRO_OWNER:{
         uint8_t h[32];memset(h,0xff,32);memcpy(h,"L4MC",4);h[4]=1;h[5]=L4S_MACRO_SLOTS;h[6]=92;h[7]=0;
-        L4S_Write32(h+8,s->generation+1);L4S_Write16(h+12,L4S_Crc(s->draft,sizeof(s->draft)));L4S_Write16(h+14,L4S_Crc(h,14));
+        L4S_Write32(h+8,s->generation+1);L4S_Write16(h+12,L4S_Crc(s->draft,L4S_MACRO_WORKSPACE_BYTES));L4S_Write16(h+14,L4S_Crc(h,14));
         if(program(s,dest,h,32,now)){s->offset=0;s->phase=L4S_MACRO_PAGES;}break;}
     case L4S_MACRO_PAGES:
-        if(program(s,dest+256+s->offset,s->draft+s->offset,count,now)){s->offset+=count;if(s->offset==sizeof(s->draft)){s->offset=0;s->phase=L4S_MACRO_VERIFY;}}break;
+        if(program(s,dest+256+s->offset,s->draft+s->offset,count,now)){s->offset+=count;if(s->offset==L4S_MACRO_WORKSPACE_BYTES){s->offset=0;s->phase=L4S_MACRO_VERIFY;}}break;
     case L4S_MACRO_VERIFY:{
         uint8_t page[256];s->ops->read(dest+256+s->offset,page,count);
         if(memcmp(page,s->draft+s->offset,count)){fail(s);break;}
-        s->offset+=count;if(s->offset==sizeof(s->draft))s->phase=L4S_MACRO_COMMIT;break;}
+        s->offset+=count;if(s->offset==L4S_MACRO_WORKSPACE_BYTES)s->phase=L4S_MACRO_COMMIT;break;}
     case L4S_MACRO_COMMIT:
         if(!s->committing){const uint8_t mark=0xa5;if(program(s,dest+31,&mark,1,now))s->committing=true;}
         else {uint32_t generation;if(!valid_bank(s,dest,&generation)){fail(s);break;}s->active=dest;s->generation=generation;s->phase=L4S_MACRO_DONE;}

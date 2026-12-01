@@ -20,6 +20,12 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#ifdef ENABLE_OVERLAY_8K
+#define PY25Q16_OVERLAY_WORKSPACE_SIZE 8192u
+#else
+#define PY25Q16_OVERLAY_WORKSPACE_SIZE 4096u
+#endif
+
 void PY25Q16_Init();
 void PY25Q16_ReadBuffer(uint32_t Address, void *pBuffer, uint32_t Size);
 void PY25Q16_ReadBufferSafe(uint32_t Address, void *pBuffer, uint32_t Size);

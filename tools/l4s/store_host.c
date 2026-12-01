@@ -9,6 +9,7 @@
 void Host_StorageRead(uint32_t,void *,unsigned);
 static uint8_t banks[8192];
 static L4S_Store store;
+static L4S_StoreWorkspace workspace;
 static unsigned wait_ticks,writes,erases;
 static int cut=-1;
 static void read_store(uint32_t address,void *out,unsigned n) {
@@ -29,10 +30,10 @@ static bool program(uint32_t address,const void *data,unsigned n) {
 }
 static const L4S_StoreOps ops={read_store,erase,program,busy,NULL};
 const L4S_Store *L4S_GetStore(void) {return &store;}
-EXPORT void Host_StoreReset(void) {memset(banks,0xff,sizeof(banks));wait_ticks=writes=erases=0;cut=-1;L4S_StoreInit(&store,&ops);}
+EXPORT void Host_StoreReset(void) {memset(banks,0xff,sizeof(banks));wait_ticks=writes=erases=0;cut=-1;L4S_StoreInit(&store,&ops,&workspace);}
 void Host_IoReset(void);
 void Host_StoreEnsure(void) {if(!store.ready)Host_IoReset();}
-EXPORT void Host_StoreRestart(void) {wait_ticks=0;L4S_StoreInit(&store,&ops);}
+EXPORT void Host_StoreRestart(void) {wait_ticks=0;L4S_StoreInit(&store,&ops,&workspace);}
 EXPORT void Host_StoreTick(uint32_t now) {if(wait_ticks)wait_ticks--;L4S_StoreTick(&store,now);}
 EXPORT void Host_StoreConfirm(void) {L4S_StoreConfirm(&store);}
 EXPORT void Host_StoreCancel(void) {L4S_StoreCancel(&store);}

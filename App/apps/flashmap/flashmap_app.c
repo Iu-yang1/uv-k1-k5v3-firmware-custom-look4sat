@@ -35,10 +35,10 @@
 #define CONFIG_COUNT        4u
 #define STATE_FIRST         (CONFIG_FIRST + CONFIG_COUNT)
 #define APP_SLOT_FIRST      (STATE_FIRST + 2u)
-#define APP_SLOT_COUNT      64u
-#define APP_SLOT_CEILING    100u
-#define APP_RESERVE_FIRST   (APP_SLOT_FIRST + APP_SLOT_COUNT)
-#define FW_ASSET_FIRST      (APP_RESERVE_FIRST + 1u)
+#define APP_SLOT_COUNT      81u
+#define EXTRA_FIRST         (APP_SLOT_FIRST + APP_SLOT_COUNT)
+#define EPH_FIRST           (EXTRA_FIRST + 1u)
+#define FW_ASSET_FIRST      (EPH_FIRST + 2u)
 #define FW_ASSET_COUNT      FW_SLOT_COUNT
 #define SONIC_FIRST         (FW_ASSET_FIRST + FW_ASSET_COUNT)
 #define BREAK_ENTRY         (SONIC_FIRST + 1u)  /* before the registers: own space */
@@ -150,9 +150,9 @@ _Static_assert(sizeof(app_header_t) == 64u && offsetof(app_header_t, name) == 20
 _Static_assert(sizeof(state_record_t) == 24u &&
                offsetof(state_record_t, state_crc32) == 20u,
                "multiboot state layout changed");
-_Static_assert(APP_REGION_BASE + APP_SLOT_CEILING * APP_SLOT_STRIDE ==
-               FW_ASSET_REGION_BASE,
-               "app reserve must end where firmware assets start");
+_Static_assert(APP_REGION_BASE + APP_SLOT_COUNT * APP_SLOT_STRIDE ==
+               0x1A4000u,
+               "app slots must end where extra assets start");
 _Static_assert(FW_ASSET_REGION_BASE + FW_ASSET_COUNT * FW_ASSET_SLOT_SIZE ==
                SONIC_REGION_BASE,
                "firmware assets must end where Sonic 4K starts");
@@ -196,7 +196,7 @@ static const uint32_t first_ends[] = {
 static const uint8_t section_entries[10] = {
     BREAK_ENTRY,                        /* SECURITY REGISTERS, then 1 to 3 */
     0u, 1u, 3u, 5u,                     /* CONFIG 0, CALIBRATION, LOGO, LOG */
-    FW_SLOT_FIRST, CONFIG_FIRST, STATE_FIRST, APP_SLOT_FIRST, APP_RESERVE_FIRST,
+    FW_SLOT_FIRST, CONFIG_FIRST, STATE_FIRST, APP_SLOT_FIRST, FW_ASSET_FIRST,
 };
 
 static char hex_digit(uint8_t value)
@@ -310,12 +310,14 @@ static void entry_range(uint16_t entry, uint32_t *start, uint32_t *end)
     } else if (entry < APP_SLOT_FIRST) {
         *start = STATE_BASE + (uint32_t)(entry - STATE_FIRST) * STATE_SECTOR;
         *end = *start + STATE_SECTOR - 1u;
-    } else if (entry < APP_RESERVE_FIRST) {
+    } else if (entry < EXTRA_FIRST) {
         *start = APP_REGION_BASE + (uint32_t)(entry - APP_SLOT_FIRST) * APP_SLOT_STRIDE;
         *end = *start + APP_SLOT_STRIDE - 1u;
-    } else if (entry == APP_RESERVE_FIRST) {
-        *start = APP_REGION_BASE + APP_SLOT_COUNT * APP_SLOT_STRIDE;
-        *end = FW_ASSET_REGION_BASE - 1u;
+    } else if (entry < EPH_FIRST) {
+        *start=0x1A4000u;*end=0x1A9FFFu;
+    } else if (entry < FW_ASSET_FIRST) {
+        *start = 0x1AA000u + (uint32_t)(entry - EPH_FIRST) * 0x10000u;
+        *end = *start + 0xFFFFu;
     } else if (entry < SONIC_FIRST) {
         *start = FW_ASSET_REGION_BASE +
                  (uint32_t)(entry - FW_ASSET_FIRST) * FW_ASSET_SLOT_SIZE;
@@ -381,10 +383,16 @@ static char *put_slot(char *out, bool firmware, uint8_t slot)
         *out++ = (char)('0' + slot);
     } else {
         const uint8_t shown_slot = (uint8_t)(slot + 1u);
-        const uint64_t qr = A->uidivmod(shown_slot, 10u);
         *out++ = 'A';
-        *out++ = (char)('0' + (uint8_t)qr);
-        *out++ = (char)('0' + (uint8_t)(qr >> 32));
+        if (shown_slot == 100u) {
+            *out++ = '1';
+            *out++ = '0';
+            *out++ = '0';
+        } else {
+            const uint64_t qr = A->uidivmod(shown_slot, 10u);
+            *out++ = (char)('0' + (uint8_t)qr);
+            *out++ = (char)('0' + (uint8_t)(qr >> 32));
+        }
     }
     *out++ = ' ';
     *out = '\0';
@@ -588,11 +596,11 @@ static void format_label(uint16_t entry, char *out)
     } else if (entry < APP_SLOT_FIRST) {
         const uint16_t zone = 10u + entry - STATE_FIRST;
         asset_text(T_ZONE + zone * T_ZONE_STRIDE, out, T_ZONE_STRIDE);
-    } else if (entry < APP_RESERVE_FIRST) {
+    } else if (entry < EXTRA_FIRST) {
         format_slot((uint8_t)(entry - APP_SLOT_FIRST), false, out);
     } else {
         /* the break has no label of its own */
-        const uint16_t zone = 12u + entry - APP_RESERVE_FIRST - (entry > BREAK_ENTRY);
+        const uint16_t zone = 12u + entry - EXTRA_FIRST - (entry > BREAK_ENTRY);
         asset_text(T_ZONE + zone * T_ZONE_STRIDE, out, T_ZONE_STRIDE);
     }
 }
@@ -610,15 +618,17 @@ static void format_description(uint16_t entry, char *out)
     } else if (entry < APP_SLOT_FIRST) {
         format_state_description((uint8_t)(entry - STATE_FIRST), out);
         return;
-    } else if (entry < APP_RESERVE_FIRST) {
+    } else if (entry < EXTRA_FIRST) {
         format_app_description((uint8_t)(entry - APP_SLOT_FIRST), out);
         return;
-    } else if (entry == APP_RESERVE_FIRST) {
-        description = 9u;
+    } else if (entry < EPH_FIRST) {
+        description=13u;
+    } else if (entry < FW_ASSET_FIRST) {
+        description = 12u;
     } else if (entry < SONIC_FIRST) {
-        description = 10u;
+        description = 9u;
     } else if (entry == SONIC_FIRST) {
-        description = 11u;
+        description = 10u;
     } else {
         /* "37 bytes written", or "Blank, all bytes FF" */
         const uint16_t used = g.sec_used[entry - SEC_FIRST];
@@ -626,7 +636,7 @@ static void format_description(uint16_t entry, char *out)
             asset_text(T_SEC_USED, put_u32(out, used), T_SEC_USED_LEN);
             return;
         }
-        description = 12u;
+        description = 11u;
     }
     asset_text(T_DESC + description * T_DESC_STRIDE, out, T_DESC_STRIDE);
 }
@@ -641,7 +651,7 @@ static uint8_t entry_type(uint16_t entry)
         return 1u;
     if (entry == 3u)
         return 2u;
-    if (entry == 2u || entry == 4u || entry == APP_RESERVE_FIRST)
+    if (entry == 2u || entry == 4u)
         return 3u;
     if (entry == 5u)
         return 4u;
@@ -649,8 +659,11 @@ static uint8_t entry_type(uint16_t entry)
         return 5u;
     if (entry >= STATE_FIRST && entry < APP_SLOT_FIRST)
         return 6u;
-    if (entry >= APP_SLOT_FIRST && entry < APP_RESERVE_FIRST)
+    if (entry >= APP_SLOT_FIRST && entry < EXTRA_FIRST)
         return 7u;
+    if (entry == EXTRA_FIRST)return 9u;
+    if (entry >= EPH_FIRST && entry < FW_ASSET_FIRST)
+        return 13u;
     if (entry >= FW_ASSET_FIRST && entry < SONIC_FIRST)
         return 9u;
     return 8u;
@@ -667,7 +680,7 @@ static void draw_type_capsule(uint16_t entry, uint8_t line)
 
 static bool entry_is_unused(uint16_t entry)
 {
-    return entry == 2u || entry == 4u || entry == APP_RESERVE_FIRST;
+    return entry == 2u || entry == 4u;
 }
 
 static void draw_ribbon(bool separator, uint8_t line)

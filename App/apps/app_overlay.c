@@ -43,6 +43,7 @@
 #ifdef ENABLE_L4S_CONTROL
 #include "app/l4s_control.h"
 #include "app/cwkeyer.h"
+#include "app_banked.h"
 #define APP_RESIDENT_API_LEVEL APP_API_L4S
 #else
 #define APP_RESIDENT_API_LEVEL APP_API_UPSTREAM
@@ -103,17 +104,20 @@ _Static_assert(APP_SCREEN_SAVE_LEN == sizeof(gStatusLine) + sizeof(gFrameBuffer)
 _Static_assert(APP_SLOT_BASE(APP_SLOT_COUNT) <= 0x001DE000u,
                "overlay app slots overlap the Sonic 4K reserve");
 #ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
-/* The app region may grow up to 100 slots; the firmware asset zones follow. */
-#define APP_SLOT_CEILING 100u
+/* 81 slots, five extra asset sectors, then two 64 KiB ephemeris banks. */
+#define APP_SLOT_CEILING 81u
 _Static_assert(APP_SLOT_COUNT <= APP_SLOT_CEILING &&
-               APP_SLOT_BASE(APP_SLOT_CEILING) <= MB_ASSET_REGION_BASE,
+               APP_SLOT_BASE(APP_SLOT_CEILING) == MB_ASSET_EXT_BASE && 0x1CA000u == MB_ASSET_REGION_BASE,
                "overlay app slots overlap the firmware assets");
 #endif
 
 enum {
     APP_AVAILABLE_CAPS = APP_CAP_CFG_PROXY
 #ifdef ENABLE_L4S_CONTROL
-                       | APP_CAP_L4S
+                       | APP_CAP_L4S | APP_CAP_BANKED
+#ifdef ENABLE_OVERLAY_8K
+                       | APP_CAP_8K
+#endif
 #endif
 #ifdef ENABLE_FMRADIO
                        | APP_CAP_FM
@@ -155,9 +159,11 @@ static struct {
     /* Hand-off mailbox (RAM only): the slot to launch next, plus one (0 =
      * none); the message, its length and the sender's slot; whether the
      * running app was launched by a hand-off it has not read yet. */
+#ifdef ENABLE_OVERLAY_HANDOFF
     uint8_t handoff_next;
     uint8_t handoff_len;   /* never above APP_HANDOFF_MAX */
     bool    handoff_unread;
+#endif
     /* Resume journal: read at power-on (off until then, or for good when its
      * register is locked); a staged config not logged yet. Kept below offset
      * 32, where a byte field costs one load. */
@@ -174,15 +180,19 @@ static struct {
 #endif
     uint16_t journal_off;  /* next free byte of the journal */
     uint32_t journal_tick; /* when the last config was logged */
-    uint8_t handoff_resume; /* slot + 1 whose next launch gets the message back */
     uint8_t cfg_buf[APP_CONFIG_PROXY_MAX];
+#ifdef ENABLE_OVERLAY_HANDOFF
+    uint8_t handoff_resume;
     /* The sender then the message: one block for the resume journal. */
     uint8_t handoff_from;
     uint8_t handoff_buf[APP_HANDOFF_MAX];
+#endif
 } app_state;
+#ifdef ENABLE_OVERLAY_HANDOFF
 _Static_assert(offsetof(__typeof__(app_state), handoff_buf) ==
                offsetof(__typeof__(app_state), handoff_from) + 1u,
                "the journal logs the hand-off sender and message as one block");
+#endif
 
 /* A staged VFO or memory makes the Apps menu return to main (app_menu.c). */
 bool gAppVfoExit;
@@ -789,8 +799,8 @@ _Static_assert(APP_CFG_OFFSET + APP_CONFIG_LOCAL_MAX <= APP_CFG_OWNER &&
 #define APP_JOURNAL_BASE     PY25Q16_SECURITY_ADDR(1)
 #define APP_JOURNAL_MAGIC    0x314A5352u   /* "RSJ1", little endian */
 #define APP_JOURNAL_IDLE     0xFEu
-#define APP_JOURNAL_HANDOFF  0x40u         /* slot 0..63 | this: a hand-off launch */
-_Static_assert(APP_SLOT_COUNT <= APP_JOURNAL_HANDOFF, "a slot must fit below the hand-off flag");
+#include "app_journal_codec.h"
+_Static_assert(APP_SLOT_COUNT <= APP_JOURNAL_SLOT_COUNT, "journal encoding cannot represent slot count");
 #define APP_JOURNAL_RESERVE  512u    /* 25 configs of 16 B, 4 of 117 B */
 #define APP_JOURNAL_GAP_10MS 200u    /* 2 s */
 
@@ -837,7 +847,8 @@ static void app_journal_config(void)
     if (app_state.journal_off + 4u + app_state.cfg_len > PY25Q16_SECURITY_SIZE)
         return;   /* full: never erased under an app, the rest is kept on EXIT */
     app_state.journal_tick = now;
-    app_journal_write(app_state.run_slot, app_state.cfg_buf, app_state.cfg_len, 0u);
+    app_journal_write(app_journal_encode(app_state.run_slot, false),
+                      app_state.cfg_buf, app_state.cfg_len, 0u);
 }
 
 /* ---- API level 2: time, randomness, read-only assets ---- */
@@ -1211,6 +1222,14 @@ static uint8_t app_read_validated_header(uint8_t slot, app_header_t *h)
         h->api_min > APP_RESIDENT_API_LEVEL)           return APP_ERR_ABI;
     if (!(h->flags & APP_FLAG_COMMITTED))     return APP_ERR_NOT_COMMITTED;
     if (h->required_caps & ~APP_AVAILABLE_CAPS) return APP_ERR_CAP;
+#ifdef ENABLE_L4S_CONTROL
+    if ((h->required_caps & APP_CAP_BANKED) &&
+        (h->api_min < 6u || !(h->required_caps & APP_CAP_L4S) ||
+         (h->required_caps & APP_CAP_CFG_PROXY) || (h->flags & APP_FLAG_SAVE_SCREEN)))
+        return APP_ERR_CAP;
+    if ((h->required_caps & APP_CAP_8K) && !(h->required_caps & APP_CAP_BANKED))
+        return APP_ERR_CAP;
+#endif
     if (h->code_size < 2u || h->code_size > APP_OVERLAY_MAX ||
         (uint32_t)h->entry_off > h->code_size - 2u ||   /* leave room for a 2-byte Thumb insn */
         (h->entry_off & 1u) != 0u ||                   /* entry must be Thumb-aligned (even) */
@@ -1252,6 +1271,7 @@ static void app_config_proxy_resolve(void)
         if (slot == app_state.run_slot ||
             app_read_validated_header(slot, &target) != APP_OK ||
             memcmp(target.name, proxy.target_name, APP_NAME_LEN) != 0 ||
+            (target.required_caps & APP_CAP_BANKED) ||
             proxy.target_offset > target.asset_size ||
             proxy.target_len > target.asset_size - proxy.target_offset)
             continue;
@@ -1460,8 +1480,59 @@ static void app_screen_save(uint32_t base, uint16_t asset_size, uint8_t *ws)
 static bool overlay_running;
 bool APP_OverlayRunning(void) { return overlay_running; }
 
-#define APP_TABLE_LEVEL APP_RESIDENT_API_LEVEL
+#ifdef ENABLE_L4S_CONTROL
+typedef struct {
+    uint32_t base;
+    uint16_t code_size,asset_size;
+} BankSource;
+typedef struct {
+    AppBankPackage package;
+    uint8_t next,length;
+    bool ready;
+    uint8_t message[APP_BANK_MESSAGE_MAX];
+} BankSession;
+static BankSession *bank_session;
+
+static bool bank_read(void *ctx,uint16_t offset,void *dst,uint16_t len)
+{
+    const BankSource *s=ctx;
+    if(offset>s->code_size+s->asset_size || len>s->code_size+s->asset_size-offset)
+        return false;
+    if(offset<s->code_size){
+        uint16_t n=s->code_size-offset;
+        if(n>len)n=len;
+        PY25Q16_ReadBufferSafe(s->base+APP_CODE_OFFSET+offset,dst,n);
+        offset+=n;len-=n;dst=(uint8_t *)dst+n;
+    }
+    if(len)PY25Q16_ReadBufferSafe(s->base+APP_ASSET_OFFSET+offset-s->code_size,dst,len);
+    return true;
+}
+static bool app_bank_switch(uint8_t index,const void *message,uint8_t length)
+{
+    BankSession *s=bank_session;
+    if(!s || index>=s->package.count || length>sizeof(s->message) ||
+       (length&&!message) || BK4819_IsGpioOutSet(BK4819_GPIO1_PIN29_PA_ENABLE))
+        return false;
+    if(length)memcpy(s->message,message,length);
+    s->length=length;s->next=index;s->ready=false;
+    return true;
+}
+static int app_bank_resume(void *message,uint8_t capacity)
+{
+    BankSession *s=bank_session;
+    if(!s || !s->ready)return -1;
+    if(message && capacity){
+        if(capacity>s->length)capacity=s->length;
+        memcpy(message,s->message,capacity);
+    }
+    s->ready=false;
+    return s->length;
+}
 #define APP_TABLE_SIZE sizeof(app_api_t)
+#else
+#define APP_TABLE_SIZE 412u
+#endif
+#define APP_TABLE_LEVEL APP_RESIDENT_API_LEVEL
 static const app_api_t app_api = {
 #include "app_api_prefix.inc"
     .mr                  = app_mr,
@@ -1469,6 +1540,8 @@ static const app_api_t app_api = {
     .gps_position        = app_gps_position,
 #ifdef ENABLE_L4S_CONTROL
     .l4s_request_page    = L4S_RequestPage,
+    .bank_switch         = app_bank_switch,
+    .bank_resume         = app_bank_resume,
 #endif
 };
 #undef APP_TABLE_LEVEL
@@ -1476,16 +1549,64 @@ static const app_api_t app_api = {
 
 #ifdef ENABLE_L4S_CONTROL
 /* Level-4 fork launchers were released before upstream level 4 existed.
- * The capability flag identifies their distinct ABI. Keep the table in
- * read-only flash, not on the small overlay stack. */
-#define APP_TABLE_LEVEL 4u
-#define APP_TABLE_SIZE 400u
-static const app_api_t app_api_legacy_l4s = {
-#include "app_api_prefix.inc"
-    .legacy_l4s_request_page = L4S_RequestPage,
-};
-#undef APP_TABLE_LEVEL
-#undef APP_TABLE_SIZE
+ * The capability flag identifies their distinct ABI. Only legacy launches
+ * incur the temporary compatibility frame. */
+/* Copy the common API prefix only for an old fork app. Keeping the
+ * compatibility table in a separate call frame avoids permanent SRAM use
+ * and avoids retaining a second 412-byte initializer in internal flash.
+ * Its lifetime covers the entire synchronous entry call. */
+/* Keep the copy length dynamic across LTO. GCC -Oz otherwise expands the
+ * struct initializer into hundreds of Thumb instructions. */
+static __attribute__((noipa)) void app_copy_table(void *dst, const void *src, size_t len)
+{
+    memcpy(dst, src, len);
+}
+
+static __attribute__((noinline)) void app_call_legacy_l4s(app_entry_t entry)
+{
+    app_api_t legacy;
+    app_copy_table(&legacy, &app_api, sizeof(legacy));
+    legacy.api_level = 4u;
+    legacy.api_size = 400u;
+    legacy.legacy_l4s_request_page = L4S_RequestPage;
+    legacy.tx_power = NULL;
+    legacy.gps_position = NULL;
+    legacy.l4s_request_page = NULL;
+    legacy.bank_switch = NULL;
+    legacy.bank_resume = NULL;
+    entry(&legacy);
+}
+
+/* Only resident code executes between banks. */
+static __attribute__((noinline)) uint8_t app_run_banks(uint8_t slot,const app_header_t *h,uint8_t *ws)
+{
+    BankSource src={APP_SLOT_BASE(slot),h->code_size,h->asset_size};
+    BankSession session={.next=0xff};
+    const uint16_t limit=(h->required_caps & APP_CAP_8K)?8192u:4096u;
+    if(limit>PY25Q16_OVERLAY_WORKSPACE_SIZE ||
+       !APP_BankOpen(&session.package,bank_read,&src,h->code_size+h->asset_size,limit))
+        return APP_ERR_SIZE;
+    bank_session=&session;
+    uint8_t index=0,result=APP_OK;
+    for(;;){
+        AppBankDescriptor d;
+        if(!APP_BankLoad(&session.package,index,ws,&d) || MB_Crc32Bytes(ws,d.raw)!=d.crc){
+            result=APP_ERR_CRC;break;
+        }
+        __DSB();__ISB();
+        session.next=0xff;
+        app_entry_t bank_entry=(app_entry_t)(((uintptr_t)ws+d.entry)|1u);
+        bank_entry(&app_api);
+        if(session.next==0xff)break;
+        /* Do not pause a keyed RF stream while replacing its producer. */
+        if(BK4819_IsGpioOutSet(BK4819_GPIO1_PIN29_PA_ENABLE)){
+            result=APP_ERR_BUSY;break;
+        }
+        index=session.next;session.ready=true;
+    }
+    bank_session=NULL;
+    return result;
+}
 #endif
 
 
@@ -1514,6 +1635,7 @@ static void app_cfg_commit(uint8_t slot, const char *name)
         const uint8_t target_slot = app_state.cfg_target_slot;
         const uint32_t base = APP_SLOT_BASE(target_slot);
         if (app_read_validated_header(target_slot, &target) == APP_OK &&
+            !(target.required_caps & APP_CAP_BANKED) &&
             app_state.cfg_target_offset <= target.asset_size &&
             app_state.cfg_len <= target.asset_size - app_state.cfg_target_offset) {
             PY25Q16_ReadBuffer(base + APP_ASSET_OFFSET + app_state.cfg_target_offset,
@@ -1594,7 +1716,7 @@ static uint8_t app_launch(uint8_t slot)
     __ISB();
 
     app_state.run_slot   = slot;   /* for cfg_load / cfg_save / asset_read */
-    app_state.asset_size = h.asset_size;
+    app_state.asset_size = (h.required_caps & APP_CAP_BANKED) ? 0u : h.asset_size;
     app_state.cfg_len    = 0;
     app_config_proxy_resolve();
     app_rng_mix();
@@ -1608,10 +1730,10 @@ static uint8_t app_launch(uint8_t slot)
     app_state.journal_pending = false;
 #ifdef ENABLE_OVERLAY_HANDOFF
     const uint8_t sent = app_state.handoff_unread ? (uint8_t)(1u + app_state.handoff_len) : 0u;
-    app_journal_write(sent ? (uint8_t)(slot | APP_JOURNAL_HANDOFF) : slot,
+    app_journal_write(app_journal_encode(slot, sent != 0u),
                       &app_state.handoff_from, sent, APP_JOURNAL_RESERVE);
 #else
-    app_journal_write(slot, app_state.cfg_buf, 0u, APP_JOURNAL_RESERVE);
+    app_journal_write(app_journal_encode(slot, false), app_state.cfg_buf, 0u, APP_JOURNAL_RESERVE);
 #endif
 
     app_state.allow_screen_saver = (h.flags & APP_FLAG_SCREEN_SAVER) != 0;
@@ -1655,8 +1777,12 @@ static uint8_t app_launch(uint8_t slot)
 #endif
     overlay_running = true;
 #ifdef ENABLE_L4S_CONTROL
-    entry((h.api_min == 4u && (h.required_caps & APP_CAP_L4S)) ?
-          &app_api_legacy_l4s : &app_api);
+    if (h.required_caps & APP_CAP_BANKED)
+        rc=app_run_banks(slot,&h,ws);
+    else if (h.api_min == 4u && (h.required_caps & APP_CAP_L4S))
+        app_call_legacy_l4s(entry);
+    else
+        entry(&app_api);
 #else
     entry(&app_api);
 #endif
@@ -1711,7 +1837,7 @@ static uint8_t app_launch(uint8_t slot)
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
     RXTX_LOG_Resume();
 #endif
-    return APP_OK;
+    return rc;
 }
 
 bool APP_WaitKeyRelease(void)
@@ -1800,7 +1926,9 @@ uint8_t APP_ResumeOverlay(void)
      * ends the log: the one before still counts, and the next write erases
      * first. */
     uint8_t slot = APP_JOURNAL_IDLE;
+#ifdef ENABLE_OVERLAY_HANDOFF
     uint8_t hand = 0;                           /* slot + 1 of a hand-off launch */
+#endif
     while (off + 4u <= PY25Q16_SECURITY_SIZE) {
         const uint16_t left = PY25Q16_SECURITY_SIZE - off;
         PY25Q16_Security(PY25Q16_SEC_READ, APP_JOURNAL_BASE + off, rec,
@@ -1819,18 +1947,24 @@ uint8_t APP_ResumeOverlay(void)
             break;
         }
         off += 4u + len;
-        if ((rec[0] & 0xC0u) == APP_JOURNAL_HANDOFF) {   /* a hand-off launch */
-            const uint8_t n = len <= 1u + APP_HANDOFF_MAX ? len : 1u + APP_HANDOFF_MAX;
-            slot = rec[0] & 0x3Fu;
-            hand = (uint8_t)(slot + 1u);
+        bool handoff;
+        const uint8_t decoded = app_journal_decode(rec[0], &handoff);
+        if (handoff) {
+            slot = decoded;
             app_state.cfg_len = 0;
+#ifdef ENABLE_OVERLAY_HANDOFF
+            const uint8_t n = len <= 1u + APP_HANDOFF_MAX ? len : 1u + APP_HANDOFF_MAX;
+            hand = (uint8_t)(slot + 1u);
             memcpy(&app_state.handoff_from, rec + 2u, n);    /* sender, message */
             app_state.handoff_len = n ? (uint8_t)(n - 1u) : 0u;
+#endif
             continue;
         }
-        if (rec[0] != slot)
+#ifdef ENABLE_OVERLAY_HANDOFF
+        if (decoded != slot)
             hand = 0;                           /* another run: no message */
-        slot = rec[0];
+#endif
+        slot = decoded;
         app_state.cfg_len = len;
         memcpy(app_state.cfg_buf, rec + 2u, len);
     }
@@ -1847,7 +1981,7 @@ uint8_t APP_ResumeOverlay(void)
     const bool valid = app_read_validated_header(slot, &h) == APP_OK;
     if (valid) {
         app_state.run_slot   = slot;
-        app_state.asset_size = h.asset_size;
+        app_state.asset_size = (h.required_caps & APP_CAP_BANKED) ? 0u : h.asset_size;
         app_config_proxy_resolve();
         PY25Q16_InvalidateCache();
         app_cfg_commit(slot, h.name);
@@ -1855,7 +1989,9 @@ uint8_t APP_ResumeOverlay(void)
     app_journal_write(APP_JOURNAL_IDLE, app_state.cfg_buf, 0u, 0u);
     if (!valid)
         return 0xFFu;
+#ifdef ENABLE_OVERLAY_HANDOFF
     app_state.handoff_resume = hand;
+#endif
     return slot;
 }
 

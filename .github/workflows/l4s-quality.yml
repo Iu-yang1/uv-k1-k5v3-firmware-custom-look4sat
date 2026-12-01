@@ -13,21 +13,37 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Native menu equivalence and formatting
+        run: |
+          node tools/check-menu-settings.mjs
+          python3 -m unittest discover -s tools/l4s -p 'test_native_*.py'
+          python3 -m unittest discover -s tools/l4s -p test_resident_storage.py
       - name: Build L4S native host simulation
         run: |
           mkdir -p build/host
-          gcc -std=c11 -Wall -Wextra -Werror -fPIC -shared -O2 \
+          gcc -std=c11 -Wall -Wextra -Werror -DENABLE_FEAT_F4HWN -DENABLE_FEAT_F4HWN_SET_FNT -DENABLE_FEAT_F4HWN_FW_ASSETS -fPIC -shared -O2 \
             -I App/app -I App \
             App/app/l4s_protocol.c App/app/l4s_rssi.c App/app/l4s_io.c \
             App/app/l4s_settings.c App/app/l4s_store.c App/app/l4s_macros.c \
             tools/l4s/macros_host.c tools/l4s/store_host.c tools/l4s/io_host.c \
-            App/ui/l4s.c App/font.c App/external/printf/printf.c \
+            App/ui/l4s.c App/font.c App/font_alt.c App/external/printf/printf.c \
             tools/l4s/display_host.c tools/l4s/host.c \
             -o build/host/l4s_host.dll
+      - name: Test adaptive overlay slot discovery
+        run: python3 -m unittest discover -s tools/serialtool -p 'test_*.py'
       - name: Run native L4S regression suite
         run: |
           cd tools/l4s
-          python3 -m unittest -v test_alpha8 test_cw_start test_display test_dual_watch_tx test_io test_profiles test_protocol test_receive_audio test_rssi test_store test_store_protocol test_upstream_compat
+          python3 -m unittest -v test_alpha8 test_cw_start test_display test_dual_watch_tx test_io test_profiles test_protocol test_receive_audio test_rssi test_store test_store_protocol test_upstream_compat test_ephemeris
+
+      - name: Render native font V2 LCD previews
+        run: python3 tools/l4s/render_v2.py build/l4s-ui-previews
+      - uses: actions/upload-artifact@v4
+        with:
+          name: l4s-ui-v2-previews
+          path: build/l4s-ui-previews/*.png
 
   aislop-review:
     runs-on: ubuntu-latest

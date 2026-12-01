@@ -23,7 +23,7 @@ jobs:
     - name: Build firmware and overlays
       run: |
         chmod +x compile-firmware.sh compile-app.sh
-        for preset in Custom Fusion Service Transfer FieldOps Labs Max L4S; do
+        for preset in Custom Fusion Service Transfer FieldOps Labs Max L4S L4S8K; do
           ./compile-firmware.sh "$preset"
         done
         ./compile-app.sh All
@@ -32,6 +32,15 @@ jobs:
       run: |
         cd tools/l4s
         python3 -m unittest -v test_port_layout
+
+    - name: Audit linked memory and compare L4S baseline
+      run: python3 tools/memory_audit.py --build build --output build/memory-audit.json
+
+    - name: Upload memory audit
+      uses: actions/upload-artifact@v4
+      with:
+        name: firmware-memory-audit
+        path: build/memory-audit.json
 
     - name: Upload linker maps (including failed links)
       if: always()

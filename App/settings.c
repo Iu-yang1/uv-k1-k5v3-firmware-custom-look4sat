@@ -32,6 +32,7 @@
 #include "app/l4s_control.h"
 #endif
 #include "settings.h"
+#include "settings_byte_fields.h"
 #include "ui/menu.h"
 
 #define SETTINGS_SCAN_MIX_ADDR 0x00A170u
@@ -242,9 +243,9 @@ void SETTINGS_InitEEPROM(void)
         gSetting_set_audio_am = (((Data[0] >> 4) & 0x0F) < 3) ? ((Data[0] >> 4) & 0x0F) : 0;
     #endif
     gEeprom.SQUELCH_LEVEL        = (Data[1] < 10) ? Data[1] : 1;
-    gEeprom.TX_TIMEOUT_TIMER     = (Data[2] > 4 && Data[2] < 180) ? Data[2] : 11;
+    EEPROM_FIELD_TX_TIMEOUT_TIMER(EEPROM_DECODE);
     #ifdef ENABLE_NOAA
-        gEeprom.NOAA_AUTO_SCAN   = (Data[3] <  2) ? Data[3] : false;
+        EEPROM_FIELD_NOAA_AUTO_SCAN(EEPROM_DECODE);
     #endif
     gEeprom.KEY_LOCK = (Data[4] & 0x01) != 0;
     gEeprom.SET_NAV = (Data[4] & 0x40) != 0;
@@ -257,18 +258,18 @@ void SETTINGS_InitEEPROM(void)
     // SET_NAV (bit 6) is independent of ENABLE_FEAT_F4HWN_RESCUE_OPS
     gEeprom.SET_NAV = (Data[4] & 0x40) != 0;
     #ifdef ENABLE_VOX
-        gEeprom.VOX_SWITCH       = (Data[5] <  2) ? Data[5] : false;
-        gEeprom.VOX_LEVEL        = (Data[6] < 10) ? Data[6] : 1;
+        EEPROM_FIELD_VOX_SWITCH(EEPROM_DECODE);
+        EEPROM_FIELD_VOX_LEVEL(EEPROM_DECODE);
     #endif
-    gEeprom.MIC_SENSITIVITY      = (Data[7] <  9) ? Data[7] : 4;
+    EEPROM_FIELD_MIC_SENSITIVITY(EEPROM_DECODE);
 
     // 0E78..0E7F
     PY25Q16_ReadBuffer(0x00A008, Data, 8);
     gEeprom.BACKLIGHT_MAX         = (Data[0] & 0xF) <= 10 ? (Data[0] & 0xF) : 10;
     gEeprom.BACKLIGHT_MIN         = (Data[0] >> 4) < gEeprom.BACKLIGHT_MAX ? (Data[0] >> 4) : 0;
-    gEeprom.CHANNEL_DISPLAY_MODE  = (Data[1] < 4) ? Data[1] : MDF_FREQUENCY;    // 4 instead of 3 - extra display mode
+    EEPROM_FIELD_CHANNEL_DISPLAY_MODE(EEPROM_DECODE);    // 4 instead of 3 - extra display mode
     gEeprom.CROSS_BAND_RX_TX      = (Data[2] < 3) ? Data[2] : CROSS_BAND_OFF;
-    gEeprom.BATTERY_SAVE          = (Data[3] < 6) ? Data[3] : 4;
+    EEPROM_FIELD_BATTERY_SAVE(EEPROM_DECODE);
     #ifdef ENABLE_FEAT_F4HWN_FULL_WATCH
         gEeprom.DUAL_WATCH        = (Data[4] <= DUAL_WATCH_FULL) ? Data[4] : DUAL_WATCH_CHAN_A;
     #else
@@ -358,12 +359,12 @@ gEeprom.FreqChannel[1]   = IS_FREQ_CHANNEL(Data16[5]) ? Data16[5] : (FREQ_CHANNE
     PY25Q16_ReadBuffer(0x00A0A8, Data, 8);
     gEeprom.BEEP_CONTROL                 = Data[0] & 1;
     gEeprom.KEY_M_LONG_PRESS_ACTION      = ((Data[0] >> 1) < ACTION_OPT_LEN) ? (Data[0] >> 1) : KEY_M_LONG_DEFAULT;
-    gEeprom.KEY_1_SHORT_PRESS_ACTION     = (Data[1] < ACTION_OPT_LEN) ? Data[1] : KEY_1_SHORT_DEFAULT;
-    gEeprom.KEY_1_LONG_PRESS_ACTION      = (Data[2] < ACTION_OPT_LEN) ? Data[2] : KEY_1_LONG_DEFAULT;
-    gEeprom.KEY_2_SHORT_PRESS_ACTION     = (Data[3] < ACTION_OPT_LEN) ? Data[3] : KEY_2_SHORT_DEFAULT;
-    gEeprom.KEY_2_LONG_PRESS_ACTION      = (Data[4] < ACTION_OPT_LEN) ? Data[4] : KEY_2_LONG_DEFAULT;
-    gEeprom.SCAN_RESUME_MODE             = (Data[5] < 105)            ? Data[5] : 14;
-    gEeprom.AUTO_KEYPAD_LOCK             = (Data[6] < 41)             ? Data[6] : 0;
+    EEPROM_FIELD_KEY_1_SHORT_PRESS_ACTION(EEPROM_DECODE);
+    EEPROM_FIELD_KEY_1_LONG_PRESS_ACTION(EEPROM_DECODE);
+    EEPROM_FIELD_KEY_2_SHORT_PRESS_ACTION(EEPROM_DECODE);
+    EEPROM_FIELD_KEY_2_LONG_PRESS_ACTION(EEPROM_DECODE);
+    EEPROM_FIELD_SCAN_RESUME_MODE(EEPROM_DECODE);
+    EEPROM_FIELD_AUTO_KEYPAD_LOCK(EEPROM_DECODE);
 #ifdef ENABLE_FEAT_F4HWN
     gEeprom.POWER_ON_DISPLAY_MODE        = (Data[7] < 6)              ? Data[7] : POWER_ON_DISPLAY_MODE_VOLTAGE;
 #else
@@ -395,18 +396,18 @@ gEeprom.FreqChannel[1]   = IS_FREQ_CHANNEL(Data16[5]) ? Data16[5] : (FREQ_CHANNE
         gSetting_set_rxg = (Data[0] < 2) ? Data[0] : true;
     #endif
     gEeprom.ROGER                          = (Data[1] <  3) ? Data[1] : ROGER_MODE_OFF;
-    gEeprom.REPEATER_TAIL_TONE_ELIMINATION = (Data[2] < 11) ? Data[2] : 0;
-    gEeprom.TX_VFO                         = (Data[3] <  2) ? Data[3] : 0;
+    EEPROM_FIELD_REPEATER_TAIL_TONE_ELIMINATION(EEPROM_DECODE);
+    EEPROM_FIELD_TX_VFO(EEPROM_DECODE);
     gEeprom.BATTERY_TYPE                   = (Data[4] < BATTERY_TYPE_UNKNOWN) ? Data[4] : BATTERY_TYPE_1600_MAH;
 
     // 0ED0..0ED7
     PY25Q16_ReadBuffer(0x00A0A8 + 0x40, Data, 8);
-    gEeprom.DTMF_SIDE_TONE               = (Data[0] <   2) ? Data[0] : true;
+    EEPROM_FIELD_DTMF_SIDE_TONE(EEPROM_DECODE);
 
 #ifdef ENABLE_DTMF_CALLING
     gEeprom.DTMF_SEPARATE_CODE           = DTMF_ValidateCodes((char *)(Data + 1), 1) ? Data[1] : '*';
     gEeprom.DTMF_GROUP_CALL_CODE         = DTMF_ValidateCodes((char *)(Data + 2), 1) ? Data[2] : '#';
-    gEeprom.DTMF_DECODE_RESPONSE         = (Data[3] <   4) ? Data[3] : 0;
+    EEPROM_FIELD_DTMF_DECODE_RESPONSE(EEPROM_DECODE);
     gEeprom.DTMF_auto_reset_time         = (Data[4] <  61) ? Data[4] : (Data[4] >= 5) ? Data[4] : 10;
 #endif
     gEeprom.DTMF_PRELOAD_TIME            = (Data[5] < 101) ? Data[5] * 10 : 300;
@@ -419,7 +420,7 @@ gEeprom.FreqChannel[1]   = IS_FREQ_CHANNEL(Data16[5]) ? Data16[5] : (FREQ_CHANNE
     gEeprom.DTMF_CODE_INTERVAL_TIME = (Data[1] < 101) ? Data[1] * 10 : 100;
 
 #ifdef ENABLE_DTMF_CALLING
-    gEeprom.PERMIT_REMOTE_KILL      = (Data[2] <   2) ? Data[2] : true;
+    EEPROM_FIELD_PERMIT_REMOTE_KILL(EEPROM_DECODE);
 
     // 0EE0..0EE7
     SETTINGS_LoadEepromDtmf(0x00A0F8, gEeprom.ANI_DTMF_ID, sizeof(gEeprom.ANI_DTMF_ID), "123");
@@ -1101,9 +1102,9 @@ void SETTINGS_SaveSettings(void)
         else
     #endif
         State[1] = gEeprom.SQUELCH_LEVEL;
-    State[2] = gEeprom.TX_TIMEOUT_TIMER;
+    EEPROM_FIELD_TX_TIMEOUT_TIMER(EEPROM_ENCODE);
     #ifdef ENABLE_NOAA
-        State[3] = gEeprom.NOAA_AUTO_SCAN;
+        EEPROM_FIELD_NOAA_AUTO_SCAN(EEPROM_ENCODE);
     #else
         State[3] = false;
     #endif
@@ -1125,20 +1126,20 @@ void SETTINGS_SaveSettings(void)
     State[4] |= (gEeprom.SET_NAV ? 0x40 : 0);
 
     #ifdef ENABLE_VOX
-        State[5] = gEeprom.VOX_SWITCH;
-        State[6] = gEeprom.VOX_LEVEL;
+        EEPROM_FIELD_VOX_SWITCH(EEPROM_ENCODE);
+        EEPROM_FIELD_VOX_LEVEL(EEPROM_ENCODE);
     #else
         State[5] = false;
         State[6] = 0;
     #endif
-    State[7] = gEeprom.MIC_SENSITIVITY;
+    EEPROM_FIELD_MIC_SENSITIVITY(EEPROM_ENCODE);
 
     // 0x0E78
     State = SecBuf + 0x8;
     State[0] = (gEeprom.BACKLIGHT_MIN << 4) + gEeprom.BACKLIGHT_MAX;
-    State[1] = gEeprom.CHANNEL_DISPLAY_MODE;
+    EEPROM_FIELD_CHANNEL_DISPLAY_MODE(EEPROM_ENCODE);
     State[2] = gEeprom.CROSS_BAND_RX_TX;
-    State[3] = gEeprom.BATTERY_SAVE;
+    EEPROM_FIELD_BATTERY_SAVE(EEPROM_ENCODE);
     State[4] = gEeprom.DUAL_WATCH;
 
     #ifdef ENABLE_FEAT_F4HWN
@@ -1189,12 +1190,12 @@ void SETTINGS_SaveSettings(void)
     State = SecBuf;
     State[0] = gEeprom.BEEP_CONTROL;
     State[0] |= gEeprom.KEY_M_LONG_PRESS_ACTION << 1;
-    State[1] = gEeprom.KEY_1_SHORT_PRESS_ACTION;
-    State[2] = gEeprom.KEY_1_LONG_PRESS_ACTION;
-    State[3] = gEeprom.KEY_2_SHORT_PRESS_ACTION;
-    State[4] = gEeprom.KEY_2_LONG_PRESS_ACTION;
-    State[5] = gEeprom.SCAN_RESUME_MODE;
-    State[6] = gEeprom.AUTO_KEYPAD_LOCK;
+    EEPROM_FIELD_KEY_1_SHORT_PRESS_ACTION(EEPROM_ENCODE);
+    EEPROM_FIELD_KEY_1_LONG_PRESS_ACTION(EEPROM_ENCODE);
+    EEPROM_FIELD_KEY_2_SHORT_PRESS_ACTION(EEPROM_ENCODE);
+    EEPROM_FIELD_KEY_2_LONG_PRESS_ACTION(EEPROM_ENCODE);
+    EEPROM_FIELD_SCAN_RESUME_MODE(EEPROM_ENCODE);
+    EEPROM_FIELD_AUTO_KEYPAD_LOCK(EEPROM_ENCODE);
     State[7] = gEeprom.POWER_ON_DISPLAY_MODE;
 
     // 0x0E98
@@ -1217,17 +1218,17 @@ void SETTINGS_SaveSettings(void)
     #endif
     // Without ENABLE_FEAT_F4HWN_AUDIO, State[0] (SetRxG) is kept as read from flash
     State[1] = gEeprom.ROGER;
-    State[2] = gEeprom.REPEATER_TAIL_TONE_ELIMINATION;
-    State[3] = gEeprom.TX_VFO;
+    EEPROM_FIELD_REPEATER_TAIL_TONE_ELIMINATION(EEPROM_ENCODE);
+    EEPROM_FIELD_TX_VFO(EEPROM_ENCODE);
     State[4] = gEeprom.BATTERY_TYPE;
 
     // 0x0ED0
     State = SecBuf + 0x40;
-    State[0] = gEeprom.DTMF_SIDE_TONE;
+    EEPROM_FIELD_DTMF_SIDE_TONE(EEPROM_ENCODE);
 #ifdef ENABLE_DTMF_CALLING
     State[1] = gEeprom.DTMF_SEPARATE_CODE;
     State[2] = gEeprom.DTMF_GROUP_CALL_CODE;
-    State[3] = gEeprom.DTMF_DECODE_RESPONSE;
+    EEPROM_FIELD_DTMF_DECODE_RESPONSE(EEPROM_ENCODE);
     State[4] = gEeprom.DTMF_auto_reset_time;
 #endif
     State[5] = gEeprom.DTMF_PRELOAD_TIME / 10U;
@@ -1239,7 +1240,7 @@ void SETTINGS_SaveSettings(void)
     State[0] = gEeprom.DTMF_CODE_PERSIST_TIME / 10U;
     State[1] = gEeprom.DTMF_CODE_INTERVAL_TIME / 10U;
 #ifdef ENABLE_DTMF_CALLING
-    State[2] = gEeprom.PERMIT_REMOTE_KILL;
+    EEPROM_FIELD_PERMIT_REMOTE_KILL(EEPROM_ENCODE);
 #endif
 
     PY25Q16_WriteBuffer(0x00A0A8, SecBuf, 0x50, false);

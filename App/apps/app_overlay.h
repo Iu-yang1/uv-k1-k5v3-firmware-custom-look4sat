@@ -34,10 +34,10 @@
  * External-flash "Apps" region (carved from the free space in the PY25Q16 map,
  * after the multiboot markers and before the Sonic 4K reserve):
  *
- *   0x102000  slot 0   ]  64 slots x 8 KiB = 512 KiB
+ *   0x102000  slot 0   ]  81 slots x 8 KiB = 648 KiB
  *   0x104000  slot 1   ]  each slot: 4 KiB header sector + 4 KiB code
  *     ...              ]
- *   0x180000  slot 63  ]
+ *   0x1A2000  slot 80  ]
  *
  * Header sector layout (slot-relative):
  *
@@ -66,7 +66,7 @@
 #define APP_SLOT_STRIDE   0x00002000u   /* 8 KiB per slot                        */
 #define APP_CODE_OFFSET   0x00001000u   /* code starts after the 4 KiB header sector */
 #define APP_SECTOR_SIZE   0x00001000u   /* external NOR erase granularity        */
-#define APP_SLOT_COUNT    64u
+#define APP_SLOT_COUNT    81u
 #define APP_SLOT_READ_MAX 128u          /* largest host read of one slot          */
 #define APP_SLOT_BASE(s)  (APP_REGION_BASE + (uint32_t)(s) * APP_SLOT_STRIDE)
 
@@ -129,6 +129,8 @@
  * USB-C port; serial_ctl tells which ports this firmware has (APP_SERIAL_OK). */
 #define APP_CAP_SERIAL        0x00000040u
 #define APP_CAP_L4S           0x00000080u
+#define APP_CAP_BANKED        0x00000100u /* FBK1 package and API level 6 */
+#define APP_CAP_8K            0x00000200u /* bank may execute up to 8192 B */
 
 /* Aligned RAM objects; app_overlay.c pins every serialized field offset. */
 typedef struct {

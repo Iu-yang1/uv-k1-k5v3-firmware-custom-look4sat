@@ -76,26 +76,28 @@ void UI_LoadText(char *buffer, uint32_t size, UI_Text_t text)
 }
 
 
-void UI_GenerateChannelStringEx(char *pString, const bool bShowPrefix, const uint16_t ChannelNumber)
+void UI_GenerateChannelStringEx(char *pString, size_t size, const bool bShowPrefix, const uint16_t ChannelNumber)
 {
+    if (!size) return;
     if (gInputBoxIndex > 0) {
-        for (unsigned int i = 0; i < 4; i++) {
+        unsigned int i = 0;
+        for (; i < 4 && i + 1 < size; i++) {
             pString[i] = (gInputBox[i] == 10) ? '-' : gInputBox[i] + '0';
         }
 
-        pString[4] = 0;
+        pString[i] = 0;
         return;
     }
 
     if (bShowPrefix) {
         // BUG here? Prefixed NULLs are allowed
-        sprintf(pString, "CH-%04u", ChannelNumber + 1);
+        snprintf(pString, size, "CH-%04u", ChannelNumber + 1);
     } else if (ChannelNumber == MR_CHANNEL_LAST + 1) {
-        strcpy(pString, "None");
+        snprintf(pString, size, "%s", "None");
     } else if (ChannelNumber == 0xFFFF) {
-        strcpy(pString, "NULL");
+        snprintf(pString, size, "%s", "NULL");
     } else {
-        sprintf(pString, "%04u", ChannelNumber + 1);
+        snprintf(pString, size, "%04u", ChannelNumber + 1);
     }
 }
 

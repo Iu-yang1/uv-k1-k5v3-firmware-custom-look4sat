@@ -19,6 +19,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
 #define UI_TEXT_SIZE 17u
 
@@ -61,7 +62,7 @@ typedef enum {
 
 void UI_LoadText(char *buffer, uint32_t size, UI_Text_t text);
 
-void UI_GenerateChannelStringEx(char *pString, const bool bShowPrefix, const uint16_t ChannelNumber);
+void UI_GenerateChannelStringEx(char *pString, size_t size, const bool bShowPrefix, const uint16_t ChannelNumber);
 void UI_PrintString(const char *pString, uint8_t Start, uint8_t End, uint8_t Line, uint8_t Width);
 #ifdef ENABLE_FEAT_F4HWN_SET_FNT
     void UI_PrintStringWithFont(const char *pString, uint8_t Start, uint8_t End,

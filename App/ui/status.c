@@ -59,7 +59,7 @@ static void convertTime(uint8_t *line, uint8_t type)
     uint8_t s = t - (m * 60); // Replace modulo with subtraction for efficiency
 
     char str[6];
-    sprintf(str, "%02u:%02u", m, s);
+    snprintf(str, sizeof(str), "%02u:%02u", m, s);
     UI_PrintStringSmallBufferNormal(str, line);
 }
 #endif
@@ -77,9 +77,9 @@ static __attribute__((always_inline)) inline void UI_DrawStatusBattery(uint8_t *
 
     if (gSetting_battery_text == 1) {
         const uint16_t voltage = MIN(gBatteryVoltageAverage, 999);
-        sprintf(str, "%u.%02u", voltage / 100, voltage % 100);
+        snprintf(str, 8u, "%u.%02u", voltage / 100, voltage % 100);
     } else if (gSetting_battery_text == 2) {
-        sprintf(str, "%02u%%", BATTERY_VoltsToPercent(gBatteryVoltageAverage));
+        snprintf(str, 8u, "%02u%%", BATTERY_VoltsToPercent(gBatteryVoltageAverage));
     } else {
         return;
     }
@@ -184,12 +184,12 @@ void UI_DisplayStatus()
 
                 if (gEeprom.SCAN_LIST_DEFAULT == SCAN_LIST_MODE_MIX)
                 {
-                    strcpy(str, "MIX");
+                    memcpy(str, "MIX", sizeof("MIX"));
                     end = 14;
                 }
                 else if(gEeprom.SCAN_LIST_DEFAULT == SCAN_LIST_MODE_ALL)
                 {
-                    strcpy(str, "ALL");
+                    memcpy(str, "ALL", sizeof("ALL"));
                     end = 14;
                 }
                 else
@@ -198,16 +198,20 @@ void UI_DisplayStatus()
 
                     // Check if name is valid
                     if (!IsEmptyName(name, sizeof(gListName[0]))) {
-                        sprintf(str, "%.3s", name);
+                        snprintf(str, sizeof(str), "%.3s", name);
                         end = 14;
                     } else {
-                        sprintf(str, "%02d", gEeprom.SCAN_LIST_DEFAULT);
+                        snprintf(str, sizeof(str), "%02d", gEeprom.SCAN_LIST_DEFAULT);
                         end = 10;
                     }
                 }
 
                 if (gEeprom.SCAN_LIST_ENABLED) {
-                    strcat(str, "+");
+                    const size_t used = strlen(str);
+                    if (used + 1u < sizeof(str)) {
+                        str[used] = '+';
+                        str[used + 1u] = '\0';
+                    }
                     end += 4;
                 }
 
@@ -238,7 +242,7 @@ void UI_DisplayStatus()
         // Only for debug
         // Only for debug
 
-        sprintf(str, "%d", gDebug);
+        snprintf(str, sizeof(str), "%d", gDebug);
         UI_PrintStringSmallBufferNormal(str, line + x + 1);
         x += 16;
     #else
@@ -393,7 +397,7 @@ void UI_DisplayStatus()
         uint8_t n = 0;
 
         if (gMenuLevel == MENU_LEVEL_CAT)
-            strcpy(text, "MENU");
+            memcpy(text, "MENU", sizeof("MENU"));
         else
             FW_ASSETS_STRCPY(text, CategoryNames, gMenuCategory);
 

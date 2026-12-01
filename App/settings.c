@@ -51,7 +51,11 @@ static void SETTINGS_LoadEepromDtmf(uint32_t addr, char *dest, size_t size, cons
     if (DTMF_ValidateCodes((char *)buf, size)) {
         memcpy(dest, buf, size);
     } else {
-        strcpy(dest, default_val);
+        if (size) {
+            const size_t n = MIN(strlen(default_val), size - 1u);
+            memcpy(dest, default_val, n);
+            dest[n] = '\0';
+        }
     }
 }
 

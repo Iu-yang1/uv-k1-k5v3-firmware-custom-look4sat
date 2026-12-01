@@ -288,42 +288,42 @@ void UI_DisplayWelcome(void)
         PY25Q16_ReadBuffer(SETTINGS_BOOT_MESSAGE_LINE2_ADDR, WelcomeString1, 16);
         WelcomeString1[16] = '\0';
 
-        sprintf(WelcomeString2, "%u.%02uV %u%%",
+        snprintf(WelcomeString2, sizeof(WelcomeString2), "%u.%02uV %u%%",
                 gBatteryVoltageAverage / 100,
                 gBatteryVoltageAverage % 100,
                 BATTERY_VoltsToPercent(gBatteryVoltageAverage));
 
         if (gEeprom.POWER_ON_DISPLAY_MODE == POWER_ON_DISPLAY_MODE_VOLTAGE)
         {
-            strcpy(WelcomeString0, "VOLTAGE");
-            strcpy(WelcomeString1, WelcomeString2);
+            memcpy(WelcomeString0, "VOLTAGE", sizeof("VOLTAGE"));
+            snprintf(WelcomeString1, sizeof(WelcomeString1), "%s", WelcomeString2);
         }
         else if(gEeprom.POWER_ON_DISPLAY_MODE == POWER_ON_DISPLAY_MODE_ALL)
         {
             if(strlen(WelcomeString0) == 0 && strlen(WelcomeString1) == 0)
             {
-                strcpy(WelcomeString0, "WELCOME");
-                strcpy(WelcomeString1, WelcomeString2);
+                memcpy(WelcomeString0, "WELCOME", sizeof("WELCOME"));
+                snprintf(WelcomeString1, sizeof(WelcomeString1), "%s", WelcomeString2);
             }
             else if(strlen(WelcomeString0) == 0 || strlen(WelcomeString1) == 0)
             {
                 if(strlen(WelcomeString0) == 0)
                 {
-                    strcpy(WelcomeString0, WelcomeString1);
+                    snprintf(WelcomeString0, sizeof(WelcomeString0), "%s", WelcomeString1);
                 }
-                strcpy(WelcomeString1, WelcomeString2);
+                snprintf(WelcomeString1, sizeof(WelcomeString1), "%s", WelcomeString2);
             }
         }
         else if(gEeprom.POWER_ON_DISPLAY_MODE == POWER_ON_DISPLAY_MODE_MESSAGE)
         {
             if(strlen(WelcomeString0) == 0)
             {
-                strcpy(WelcomeString0, "WELCOME");
+                memcpy(WelcomeString0, "WELCOME", sizeof("WELCOME"));
             }
 
             if(strlen(WelcomeString1) == 0)
             {
-                strcpy(WelcomeString1, "BIENVENUE");
+                memcpy(WelcomeString1, "BIENVENUE", sizeof("BIENVENUE"));
             }
         }
 

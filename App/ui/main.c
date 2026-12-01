@@ -462,7 +462,7 @@ static void ScanProgress_DrawGaugeLine(uint8_t line, uint32_t current_index, uin
 
 static inline uint8_t ScanProgress_DecimalDigits(uint32_t value)
 {
-    return sprintf(NULL, "%u", value);
+    return snprintf(NULL, 0, "%u", value);
 }
 
 static void ScanProgress_FormatIndex(char *out, size_t out_size, uint32_t current_index, uint32_t total, uint8_t width)
@@ -992,7 +992,7 @@ static void DrawCWPopup(void)
 			break;
 		case CW_POPUP_SPEED:
 			title = "CW SPEED";
-			sprintf(value, "%u WPM", gEeprom.CW_KEY_WPM);
+			snprintf(value, sizeof(value), "%u WPM", gEeprom.CW_KEY_WPM);
 			break;
 		case CW_POPUP_TX_TIMEOUT:
 			title = "TX TIMEOUT";
@@ -1068,15 +1068,17 @@ static void DrawCWRitModal(void)
 	// header: title and signal, inverted into a bar
 	UI_PrintStringSmallBold("RIT/XIT", 1, 0, 0);
 	if (overS9dBm)
-		sprintf(text, "S9+%u %ddBm", overS9dBm, dBm);
+		snprintf(text, sizeof(text), "S9+%u %ddBm", overS9dBm, dBm);
 	else
-		sprintf(text, "S%u %ddBm", s_level, dBm);
+		snprintf(text, sizeof(text), "S%u %ddBm", s_level, dBm);
 	GUI_DisplaySmallest(text, LCD_WIDTH - 1 - strlen(text) * 4, 1, false, true);  // ends at x 125
 	for (uint8_t x = 0; x < LCD_WIDTH; x++)
 		gFrameBuffer[0][x] ^= 0x7F;
 
 	CW_RIT_FormatOffset(text);
-	strcat(text, " kHz");
+	const size_t used = strlen(text);
+	if (used + sizeof(" kHz") <= sizeof(text))
+		memcpy(text + used, " kHz", sizeof(" kHz"));
 	UI_PrintString(text, 0, LCD_WIDTH - 1, 1, 8);
 
 	// switches, inverse when on
@@ -1091,7 +1093,7 @@ static void DrawCWRitModal(void)
 
 	if (rit || xit) {
 		const uint32_t f = (uint32_t)((int32_t)gTxVfo->pRX->Frequency + CW_RIT_Offset());
-		sprintf(text, "%s %u.%03u.%02u", rit ? (xit ? "RX/TX" : "RX") : "TX", f / 100000, (f / 100) % 1000, f % 100);
+		snprintf(text, sizeof(text), "%s %u.%03u.%02u", rit ? (xit ? "RX/TX" : "RX") : "TX", f / 100000, (f / 100) % 1000, f % 100);
 		GUI_DisplaySmallest(text, LCD_WIDTH - 1 - strlen(text) * 4, 25, false, true);
 	}
 
@@ -1344,12 +1346,12 @@ void DisplayRSSIBar(const bool now)
 #ifdef ENABLE_FEAT_F4HWN
     if (gSetting_set_gui)
     {
-        sprintf(str, "%3d", display_rssi_dBm);
+        snprintf(str, sizeof(str), "%3d", display_rssi_dBm);
         UI_PrintStringSmallNormal(str, LCD_WIDTH + 8, 0, line - 1);
     }
     else
     {
-        sprintf(str, "% 4d %s", display_rssi_dBm, "dBm");
+        snprintf(str, sizeof(str), "% 4d %s", display_rssi_dBm, "dBm");
         if(isMainOnly())
             GUI_DisplaySmallest(str, 2, 41, false, true);
         else
@@ -1357,19 +1359,19 @@ void DisplayRSSIBar(const bool now)
     }
 
     if(overS9Bars == 0) {
-        sprintf(str, "S%d", s_level);
+        snprintf(str, sizeof(str), "S%d", s_level);
     }
     else {
-        sprintf(str, "+%02d", overS9dBm);
+        snprintf(str, sizeof(str), "+%02d", overS9dBm);
     }
 
     UI_PrintStringSmallNormal(str, LCD_WIDTH + 38, 0, line - 1);
 #else
     if(overS9Bars == 0) {
-        sprintf(str, "% 4d S%d", -rssi_dBm, s_level);
+        snprintf(str, sizeof(str), "% 4d S%d", -rssi_dBm, s_level);
     }
     else {
-        sprintf(str, "% 4d  %2d", -rssi_dBm, overS9dBm);
+        snprintf(str, sizeof(str), "% 4d  %2d", -rssi_dBm, overS9dBm);
         memcpy(p_line + 2 + 7*5, &plus, ARRAY_SIZE(plus));
     }
 
@@ -1441,7 +1443,7 @@ void UI_MAIN_PrintAGC(bool now)
     int8_t pgaTab[] = {-33, -27, -21, -15, -9, -6, -3, 0};
     int16_t agcGain = lnaShortTab[agcGainReg.lnaS] + lnaTab[agcGainReg.lna] + mixerTab[agcGainReg.mixer] + pgaTab[agcGainReg.pga];
 
-    sprintf(buf, "%d%2d %2d %2d %3d", reg7e.agcEnab, reg7e.gainIdx, -agcGain, reg7e.agcSigStrength, BK4819_GetRSSI());
+    snprintf(buf, sizeof(buf), "%d%2d %2d %2d %3d", reg7e.agcEnab, reg7e.gainIdx, -agcGain, reg7e.agcSigStrength, BK4819_GetRSSI());
     UI_PrintStringSmallNormal(buf, 2, 0, 3);
     if(now)
         ST7565_BlitLine(3);
@@ -1529,8 +1531,8 @@ void UI_MAIN_TimeSlice500ms(void)
 
 // ----------------------------------------
 
-static void UI_FormatFrequency(uint32_t freq, char *buffer) {
-    sprintf(buffer, "%3u.%05u", freq / 100000, freq % 100000);
+static void UI_FormatFrequency(uint32_t freq, char *buffer, size_t size) {
+    snprintf(buffer, size, "%3u.%05u", freq / 100000, freq % 100000);
 }
 
 #ifdef ENABLE_FEAT_F4HWN_FULL_WATCH
@@ -1618,11 +1620,11 @@ static void UI_MAIN_DrawFullWatchPriorities(void)
 
         char text[5];
         if (IS_MR_CHANNEL(channel))
-            sprintf(text, "%04u", channel + 1u);
+            snprintf(text, sizeof(text), "%04u", channel + 1u);
         else
         {
             const bool isFrequency = IS_FREQ_CHANNEL(channel);
-            sprintf(text, isFrequency ? "F%u" : "N%u",
+            snprintf(text, sizeof(text), isFrequency ? "F%u" : "N%u",
                     channel - (isFrequency ? FREQ_CHANNEL_FIRST : NOAA_CHANNEL_FIRST) + 1u);
         }
 
@@ -1633,19 +1635,19 @@ static void UI_MAIN_DrawFullWatchPriorities(void)
 #endif
 
 #if defined(ENABLE_SCAN_RANGES) && defined(ENABLE_FEAT_F4HWN_SCAN_SUBAUDIBLE) && ENABLE_FEAT_F4HWN_SCAN_SUBAUDIBLE
-static void UI_PrintScanRangeCss(char *String, uint8_t LabelX, uint8_t ValueX, uint8_t Line)
+static void UI_PrintScanRangeCss(char *String, size_t size, uint8_t LabelX, uint8_t ValueX, uint8_t Line)
 {
     if (gScanRangeCssType == CODE_TYPE_CONTINUOUS_TONE)
     {
-        strcpy(String, "CTCSS");
+        snprintf(String, size, "%s", "CTCSS");
         UI_PrintStringSmallNormalInverse(String, LabelX, 0, Line);
-        sprintf(String, "%u.%uHz", CTCSS_Options[gScanRangeCssCode] / 10, CTCSS_Options[gScanRangeCssCode] % 10);
+        snprintf(String, size, "%u.%uHz", CTCSS_Options[gScanRangeCssCode] / 10, CTCSS_Options[gScanRangeCssCode] % 10);
     }
     else
     {
-        strcpy(String, "DCS");
+        snprintf(String, size, "%s", "DCS");
         UI_PrintStringSmallNormalInverse(String, LabelX, 0, Line);
-        sprintf(String, "D%03o%c", DCS_GetOption(gScanRangeCssCode), gScanRangeCssType == CODE_TYPE_REVERSE_DIGITAL ? 'I' : 'N');
+        snprintf(String, size, "D%03o%c", DCS_GetOption(gScanRangeCssCode), gScanRangeCssType == CODE_TYPE_REVERSE_DIGITAL ? 'I' : 'N');
     }
 
     UI_PrintStringSmallNormal(String, ValueX, 0, Line);
@@ -1802,14 +1804,14 @@ void UI_DisplayMain(void)
                     }
 
                     UI_PrintString("ScnRng", 7, 0, line + shift, 8);
-                    UI_FormatFrequency(gScanRangeStart, String);
+                    UI_FormatFrequency(gScanRangeStart, String, sizeof(String));
                     UI_PrintStringSmallNormal(String, 56, 0, line + shift);
-                    UI_FormatFrequency(gScanRangeStop, String);
+                    UI_FormatFrequency(gScanRangeStop, String, sizeof(String));
                     UI_PrintStringSmallNormal(String, 56, 0, line + shift + 1);
 
 #if defined(ENABLE_FEAT_F4HWN_SCAN_SUBAUDIBLE) && ENABLE_FEAT_F4HWN_SCAN_SUBAUDIBLE
                     if (!isMainOnly() && gScanRangeCssCode != 0xFF)
-                        UI_PrintScanRangeCss(String, 6, 48, line + 2);
+                        UI_PrintScanRangeCss(String, sizeof(String), 6, 48, line + 2);
 #endif
 
                     if (!isMainOnly())
@@ -1821,14 +1823,14 @@ void UI_DisplayMain(void)
                 }
 #else
                 UI_PrintString("ScnRng", 7, 0, line, 8);
-                UI_FormatFrequency(gScanRangeStart, String);
+                UI_FormatFrequency(gScanRangeStart, String, sizeof(String));
                 UI_PrintStringSmallNormal(String, 56, 0, line);
-                UI_FormatFrequency(gScanRangeStop, String);
+                UI_FormatFrequency(gScanRangeStop, String, sizeof(String));
                 UI_PrintStringSmallNormal(String, 56, 0, line + 1);
 
 #if defined(ENABLE_FEAT_F4HWN_SCAN_SUBAUDIBLE) && ENABLE_FEAT_F4HWN_SCAN_SUBAUDIBLE
                 if (gScanRangeCssCode != 0xFF)
-                    UI_PrintScanRangeCss(String, 2, 44, line + 2);
+                    UI_PrintScanRangeCss(String, sizeof(String), 2, 44, line + 2);
 #endif
 
                 continue;
@@ -1863,7 +1865,7 @@ void UI_DisplayMain(void)
                     if (gDTMF_CallState == DTMF_CALL_STATE_CALL_OUT) {
                         pPrintStr = (gDTMF_State == DTMF_STATE_CALL_OUT_RSP) ? "CALL OUT(RSP)" : "CALL OUT";
                     } else if (gDTMF_CallState == DTMF_CALL_STATE_RECEIVED || gDTMF_CallState == DTMF_CALL_STATE_RECEIVED_STAY) {
-                        sprintf(String, "CALL FRM:%s", (DTMF_FindContact(gDTMF_Caller, Contact)) ? Contact : gDTMF_Caller);
+                        snprintf(String, sizeof(String), "CALL FRM:%s", (DTMF_FindContact(gDTMF_Caller, Contact)) ? Contact : gDTMF_Caller);
                         pPrintStr = String;
                     } else if (gDTMF_IsTx) {
                         pPrintStr = (gDTMF_State == DTMF_STATE_TX_SUCC) ? "DTMF TX(SUCC)" : "DTMF TX";
@@ -1872,7 +1874,7 @@ void UI_DisplayMain(void)
                 else
 #endif
                 {
-                    sprintf(String, ">%s", gDTMF_InputBox);
+                    snprintf(String, sizeof(String), ">%s", gDTMF_InputBox);
                     pPrintStr = String;
                 }
 
@@ -1949,17 +1951,17 @@ void UI_DisplayMain(void)
                             #ifdef ENABLE_FEAT_F4HWN_AUDIO
                                 FW_ASSETS_STRCPY(String, gSubMenu_SET_AUD_AM, gSetting_set_audio_am);
                             #else
-                                strcpy(String, "AIR");
+                                memcpy(String, "AIR", sizeof("AIR"));
                             #endif
                         }
                         else if (gRxVfo->Modulation == MODULATION_USB) {
-                            strcpy(String, "USB");
+                            memcpy(String, "USB", sizeof("USB"));
                         }
                         else {
                             #ifdef ENABLE_FEAT_F4HWN_AUDIO
                                 FW_ASSETS_STRCPY(String, gSubMenu_SET_AUD_FM, gSetting_set_audio_fm);
                             #else
-                                strcpy(String, "RX");
+                                memcpy(String, "RX", sizeof("RX"));
                             #endif
                         }
 
@@ -2003,9 +2005,9 @@ void UI_DisplayMain(void)
             const unsigned int x = 1;
             const bool inputting = gInputBoxIndex != 0 && gEeprom.TX_VFO == vfo_num;
             if (!inputting || gScanStateDir != SCAN_OFF)
-                sprintf(String, "%04u", displayChannel + 1);
+                snprintf(String, sizeof(String), "%04u", displayChannel + 1);
             else
-                sprintf(String, "%.4s", INPUTBOX_GetAsciiAlignRight() + 4);  // show the input text
+                snprintf(String, sizeof(String), "%.4s", INPUTBOX_GetAsciiAlignRight() + 4);  // show the input text
 
             //if (gSetting_set_gui) {
                 UI_PrintStringSmallNormalInverse(String, x, 0, line + 1);
@@ -2032,7 +2034,7 @@ void UI_DisplayMain(void)
             const uint8_t f = 1 + displayChannel - FREQ_CHANNEL_FIRST;
             const bool over1GHz = displayVfo->pRX->Frequency >= _1GHz_in_KHz;
 
-            sprintf(String, over1GHz ? "F%u+" : "F%u", f);
+            snprintf(String, sizeof(String), over1GHz ? "F%u+" : "F%u", f);
             //if (gSetting_set_gui) {
                 UI_PrintStringSmallNormalInverse(String, x, 0, line + 1);
             /*
@@ -2060,11 +2062,11 @@ void UI_DisplayMain(void)
         {
             if (gInputBoxIndex == 0 || gEeprom.TX_VFO != vfo_num)
             {   // channel number
-                sprintf(String, "N%u", 1 + displayChannel - NOAA_CHANNEL_FIRST);
+                snprintf(String, sizeof(String), "N%u", 1 + displayChannel - NOAA_CHANNEL_FIRST);
             }
             else
             {   // user entering channel number
-                sprintf(String, "N%u%u", '0' + gInputBox[0], '0' + gInputBox[1]);
+                snprintf(String, sizeof(String), "N%u%u", '0' + gInputBox[0], '0' + gInputBox[1]);
             }
             UI_PrintStringSmallNormal(String, 7, 0, line + 1);
         }
@@ -2086,7 +2088,7 @@ void UI_DisplayMain(void)
         {   // user entering a frequency
             const char * ascii = INPUTBOX_GetAscii();
             bool isGigaF = frequency>=_1GHz_in_KHz;
-            sprintf(String, "%.*s.%.3s", 3 + isGigaF, ascii, ascii + 3 + isGigaF);
+            snprintf(String, sizeof(String), "%.*s.%.3s", 3 + isGigaF, ascii, ascii + 3 + isGigaF);
 #ifdef ENABLE_BIG_FREQ
             if(!isGigaF) {
                 // show the remaining 2 small frequency digits
@@ -2144,11 +2146,11 @@ void UI_DisplayMain(void)
 
                         // If name is empty/invalid, display number
                         if (IsEmptyName(name, sizeof(gListName[0]))) {
-                            sprintf(String, "%02d", countList);
+                            snprintf(String, sizeof(String), "%02d", countList);
                             xStart = 117;  // 2-digit number aligned right
                         }
                         else {
-                            sprintf(String, "%.3s", name);
+                            snprintf(String, sizeof(String), "%.3s", name);
                         }
                         displayStr = String;
                     }
@@ -2186,7 +2188,7 @@ void UI_DisplayMain(void)
                 switch (gEeprom.CHANNEL_DISPLAY_MODE)
                 {
                     case MDF_FREQUENCY: // show the channel frequency
-                        UI_FormatFrequency(frequency, String);
+                        UI_FormatFrequency(frequency, String, sizeof(String));
 #ifdef ENABLE_BIG_FREQ
                         if(frequency < _1GHz_in_KHz) {
                             // show the remaining 2 small frequency digits
@@ -2205,7 +2207,7 @@ void UI_DisplayMain(void)
                         break;
 
                     case MDF_CHANNEL:   // show the channel number
-                        sprintf(String, "CH-%04u", displayChannel + 1);
+                        snprintf(String, sizeof(String), "CH-%04u", displayChannel + 1);
                         UI_PrintString(String, 36, 0, line, 8);
                         break;
 
@@ -2215,7 +2217,7 @@ void UI_DisplayMain(void)
                         SETTINGS_FetchChannelName(String, displayChannel);
                         if (String[0] == 0)
                         {   // no channel name, show the channel number instead
-                            sprintf(String, "CH-%04u", displayChannel + 1);
+                            snprintf(String, sizeof(String), "CH-%04u", displayChannel + 1);
                         }
 
                         if (gEeprom.CHANNEL_DISPLAY_MODE == MDF_NAME) {
@@ -2246,7 +2248,7 @@ void UI_DisplayMain(void)
 #ifdef ENABLE_FEAT_F4HWN
                             if (isMainOnly())
                             {
-                                UI_FormatFrequency(frequency, String);
+                                UI_FormatFrequency(frequency, String, sizeof(String));
                                 if(frequency < _1GHz_in_KHz) {
                                     // show the remaining 2 small frequency digits
                                     UI_PrintStringSmallNormal(String + 7, 113, 0, line + 4);
@@ -2262,11 +2264,11 @@ void UI_DisplayMain(void)
                             }
                             else
                             {
-                                sprintf(String, "%03u.%05u", frequency / 100000, frequency % 100000);
+                                snprintf(String, sizeof(String), "%03u.%05u", frequency / 100000, frequency % 100000);
                                 UI_PrintStringSmallNormal(String, 32 + 4, 0, line + 1);
                             }
 #else                           // show the channel frequency below the channel number/name
-                            sprintf(String, "%03u.%05u", frequency / 100000, frequency % 100000);
+                            snprintf(String, sizeof(String), "%03u.%05u", frequency / 100000, frequency % 100000);
                             UI_PrintStringSmallNormal(String, 32 + 4, 0, line + 1);
 #endif
                         }
@@ -2276,7 +2278,7 @@ void UI_DisplayMain(void)
             }
             else
             {   // frequency mode
-                UI_FormatFrequency(frequency, String);
+                UI_FormatFrequency(frequency, String, sizeof(String));
 
 #ifdef ENABLE_BIG_FREQ
                 if(frequency < _1GHz_in_KHz) {
@@ -2393,7 +2395,7 @@ void UI_DisplayMain(void)
 #ifdef ENABLE_CW_MODULATOR
         char crossModeStr[5];
         if (mod == MODULATION_CW && gCW_CrossMode) {
-            strcpy(crossModeStr, "CWx");
+            memcpy(crossModeStr, "CWx", sizeof("CWx"));
             t = crossModeStr;
         }
 #endif
@@ -2405,16 +2407,16 @@ void UI_DisplayMain(void)
         switch((int)pConfig->CodeType)
         {
             case 1:
-            sprintf(String, "%u.%u", CTCSS_Options[pConfig->Code] / 10, CTCSS_Options[pConfig->Code] % 10);
+            snprintf(String, sizeof(String), "%u.%u", CTCSS_Options[pConfig->Code] / 10, CTCSS_Options[pConfig->Code] % 10);
             break;
 
             case 2:
             case 3:
-            sprintf(String, (int)pConfig->CodeType == 2 ? "%03oN" : "%03oI", DCS_GetOption(pConfig->Code));
+            snprintf(String, sizeof(String), (int)pConfig->CodeType == 2 ? "%03oN" : "%03oI", DCS_GetOption(pConfig->Code));
             break;
 
             default:
-            sprintf(String, "%d.%02uK", vfoInfo->StepFrequency / 100, vfoInfo->StepFrequency % 100);
+            snprintf(String, sizeof(String), "%d.%02uK", vfoInfo->StepFrequency / 100, vfoInfo->StepFrequency % 100);
             shift = -10;
         }
 
@@ -2432,11 +2434,11 @@ void UI_DisplayMain(void)
 
                 if((vfoInfo->StepFrequency / 100) < 100)
                 {
-                    sprintf(String, "%d.%02uK", vfoInfo->StepFrequency / 100, vfoInfo->StepFrequency % 100);
+                    snprintf(String, sizeof(String), "%d.%02uK", vfoInfo->StepFrequency / 100, vfoInfo->StepFrequency % 100);
                 }
                 else
                 {
-                    sprintf(String, "%dK", vfoInfo->StepFrequency / 100);
+                    snprintf(String, sizeof(String), "%dK", vfoInfo->StepFrequency / 100);
                 }
                 UI_PrintStringSmallNormal(String, 46, 0, 6);
             }
@@ -2626,32 +2628,6 @@ void UI_DisplayMain(void)
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN
-        /*
-        if(isMainVFO)
-        {
-            if(gMonitor)
-            {
-                sprintf(String, "%s", "MONI");
-            }
-
-            if (gSetting_set_gui)
-            {
-                if(!gMonitor)
-                {
-                    sprintf(String, "SQL%d", gEeprom.SQUELCH_LEVEL);
-                }
-                UI_PrintStringSmallNormal(String, LCD_WIDTH + 98, 0, line + 1);
-            }
-            else
-            {
-                if(!gMonitor)
-                {
-                    sprintf(String, "SQL%d", gEeprom.SQUELCH_LEVEL);
-                }
-                GUI_DisplaySmallest(String, 110, line == 0 ? 17 : 49, false, true);
-            }
-        }
-        */
 #ifdef ENABLE_CW_MODULATOR
         // A RIT/XIT tag takes MONI's place at the right end
         if (isMainVFO && vfoInfo->Modulation == MODULATION_CW && CW_RIT_TagVisible()) {
@@ -2665,9 +2641,9 @@ void UI_DisplayMain(void)
 #endif
         if (isMainVFO) {
            if (gMonitor) {
-                strcpy(String, "MONI");
+                memcpy(String, "MONI", sizeof("MONI"));
            } else {
-                sprintf(String, "SQL%d", gEeprom.SQUELCH_LEVEL);
+                snprintf(String, sizeof(String), "SQL%d", gEeprom.SQUELCH_LEVEL);
            }
 
            if (gSetting_set_gui) {
@@ -2695,7 +2671,7 @@ void UI_DisplayMain(void)
 
 #if defined(ENABLE_SCAN_RANGES) && defined(ENABLE_FEAT_F4HWN) && defined(ENABLE_FEAT_F4HWN_SCAN_SUBAUDIBLE) && ENABLE_FEAT_F4HWN_SCAN_SUBAUDIBLE
     if (isMainOnly() && gScanRangeStart && gScanRangeCssCode != 0xFF)
-        UI_PrintScanRangeCss(String, 2, 46, 6);
+        UI_PrintScanRangeCss(String, sizeof(String), 2, 46, 6);
 #endif
 
 #ifdef ENABLE_CW_MODULATOR
@@ -2810,7 +2786,7 @@ void UI_DisplayMain(void)
 
                     center_line = CENTER_LINE_DTMF_DEC;
 
-                    sprintf(String, "DTMF %s", gDTMF_RX_live + idx);
+                    snprintf(String, sizeof(String), "DTMF %s", gDTMF_RX_live + idx);
 #ifdef ENABLE_FEAT_F4HWN
                     if (isMainOnly())
                     {
@@ -2837,7 +2813,7 @@ void UI_DisplayMain(void)
 
                     center_line = CENTER_LINE_DTMF_DEC;
 
-                    sprintf(String, "DTMF %s", gDTMF_RX_live + idx);
+                    snprintf(String, sizeof(String), "DTMF %s", gDTMF_RX_live + idx);
                     UI_PrintStringSmallNormal(String, 2, 0, 3);
                 }
             #endif
@@ -2854,7 +2830,7 @@ void UI_DisplayMain(void)
 
                 center_line = CENTER_LINE_CHARGE_DATA;
 
-                sprintf(String, "Charge %u.%02uV %u%%",
+                snprintf(String, sizeof(String), "Charge %u.%02uV %u%%",
                     gBatteryVoltageAverage / 100, gBatteryVoltageAverage % 100,
                     BATTERY_VoltsToPercent(gBatteryVoltageAverage));
                 UI_PrintStringSmallNormal(String, 2, 0, 3);
@@ -2870,7 +2846,7 @@ void UI_DisplayMain(void)
     //#endif
     if (isMainOnly() && !gDTMF_InputMode)
     {
-        sprintf(String, "VFO %s", activeTxVFO ? "B" : "A");
+        snprintf(String, sizeof(String), "VFO %s", activeTxVFO ? "B" : "A");
 
 #ifdef ENABLE_FEAT_F4HWN
         GUI_DisplaySmallestInverse(String, 107, 6, false, true, 127);

@@ -694,10 +694,10 @@ static void UI_MENU_DrawCategories(void)
         UI_PrintStringSmallNormal(str, 0, 0, 4);
     }
 
-    sprintf(str, "%02u/%02u", 1 + cur, count);
+    snprintf(str, sizeof(str), "%02u/%02u", 1 + cur, count);
     UI_PrintStringSmallNormal(str, 6, 0, 6);
 
-    sprintf(str, "%02u", UI_MENU_CategoryItemCount(gCatOrder[cur]));
+    snprintf(str, sizeof(str), "%02u", UI_MENU_CategoryItemCount(gCatOrder[cur]));
     UI_PrintString(str, x1, x2, 1, 8);
     UI_PrintStringSmallNormal("items", x1, x2, 5);
 
@@ -849,7 +849,7 @@ static void UI_MENU_DrawScanMixSummary(const uint8_t area_x1,
         mask >>= 1;
     }
 
-    sprintf(count, "%02u/%02u", (unsigned)selected,
+    snprintf(count, sizeof(count), "%02u/%02u", (unsigned)selected,
             (unsigned)MR_CHANNELS_LIST);
     UI_MENU_DrawFixedCapsule("SELECTED", label_x, label_w, 6u * 8u + 1u);
     UI_MENU_DrawFixedCapsule(count, (uint8_t)(label_x + label_w + gap),
@@ -868,9 +868,9 @@ static void UI_MENU_DrawScanMixEditor(void)
         const char *name = gListName[index];
 
         if (IsEmptyName(name, sizeof(gListName[0])))
-            sprintf(text, "%02u", (unsigned)(index + 1));
+            snprintf(text, sizeof(text), "%02u", (unsigned)(index + 1));
         else
-            sprintf(text, "%02u (%.3s)", (unsigned)(index + 1), name);
+            snprintf(text, sizeof(text), "%02u (%.3s)", (unsigned)(index + 1), name);
 
         // The longest label ends at x=109; the compact ON capsule stays right-aligned.
         if (row == 0) {
@@ -954,7 +954,7 @@ void UI_DisplayMenu(void)
         FW_ASSETS_COPY(gFrameBuffer[0] + (8 * menu_list_width) + 1, BITMAP_CurrentIndicator);
 
     // draw the menu index number/count
-    sprintf(String, "%2u.%u", 1 + gMenuCursor, gMenuListCount);
+    snprintf(String, sizeof(String), "%2u.%u", 1 + gMenuCursor, gMenuListCount);
 
     UI_PrintStringSmallNormal(String, 2, 0, 6);
 
@@ -987,7 +987,7 @@ void UI_DisplayMenu(void)
 
                 // draw the menu index number/count
     #ifndef ENABLE_FEAT_F4HWN
-                sprintf(String, "%2u.%u", 1 + menu_index, menu_count);
+                snprintf(String, sizeof(String), "%2u.%u", 1 + menu_index, menu_count);
                 UI_PrintStringSmallNormal(String, 2, 0, 6);
     #endif
             }
@@ -1000,7 +1000,7 @@ void UI_DisplayMenu(void)
             }
 
     #ifdef ENABLE_FEAT_F4HWN
-            sprintf(String, "%02u/%02u", 1 + menu_index, menu_count);
+            snprintf(String, sizeof(String), "%02u/%02u", 1 + menu_index, menu_count);
             UI_PrintStringSmallNormal(String, 6, 0, 6);
     #endif
         }
@@ -1042,13 +1042,13 @@ void UI_DisplayMenu(void)
     switch (m)
     {
         case MENU_SQL:
-            sprintf(String, "%d", gSubMenuSelection);
+            snprintf(String, sizeof(String), "%d", gSubMenuSelection);
             break;
 
         case MENU_MIC:
             {   // display the mic gain in actual dB rather than just an index number
                 const uint8_t mic = gMicGain_dB2[gSubMenuSelection];
-                sprintf(String, "+%u.%udB", mic / 2, (mic % 2) * 5);
+                snprintf(String, sizeof(String), "+%u.%udB", mic / 2, (mic % 2) * 5);
 
                 gaugeLine = 4;
                 gaugeMin = 0;
@@ -1060,13 +1060,13 @@ void UI_DisplayMenu(void)
             #ifdef ENABLE_AUDIO_BAR
                 FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, gSubMenuSelection);
             #else
-                strcpy(String, gSubMenu_NA);
+                snprintf(String, sizeof(String), "%s", gSubMenu_NA);
             #endif
             break;
 
         case MENU_STEP: {
             uint16_t step = gStepFrequencyTable[FREQUENCY_GetStepIdxFromSortedIdx(gSubMenuSelection)];
-            sprintf(String, "%d.%02ukHz", step / 100, step % 100);
+            snprintf(String, sizeof(String), "%d.%02ukHz", step / 100, step % 100);
             break;
         }
 
@@ -1091,7 +1091,7 @@ void UI_DisplayMenu(void)
 
                 FW_ASSETS_STRCPY(level, gSubMenu_TXP, power);
                 FW_ASSETS_STRCPY(watts, gSubMenu_SET_PWR, power - 1);
-                sprintf(String, "%s\n%sW", level, watts);
+                snprintf(String, sizeof(String), "%s\n%sW", level, watts);
             }
             break;
         }
@@ -1104,7 +1104,7 @@ void UI_DisplayMenu(void)
             {
                 const bool inverted = gSubMenuSelection >= 105;
                 const unsigned index = gSubMenuSelection - (inverted ? 105 : 1);
-                sprintf(String, inverted ? "D%03oI" : "D%03oN", DCS_GetOption(index));
+                snprintf(String, sizeof(String), inverted ? "D%03oI" : "D%03oN", DCS_GetOption(index));
             }
             break;
 
@@ -1114,7 +1114,7 @@ void UI_DisplayMenu(void)
             if (gSubMenuSelection == 0)
                 FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, 0);
             else
-                sprintf(String, "%u.%uHz", CTCSS_Options[gSubMenuSelection - 1] / 10, CTCSS_Options[gSubMenuSelection - 1] % 10);
+                snprintf(String, sizeof(String), "%u.%uHz", CTCSS_Options[gSubMenuSelection - 1] / 10, CTCSS_Options[gSubMenuSelection - 1] % 10);
             break;
         }
 
@@ -1125,12 +1125,12 @@ void UI_DisplayMenu(void)
         case MENU_OFFSET:
             if (!gIsInSubMenu || gInputBoxIndex == 0)
             {
-                sprintf(String, "%3d.%05u", gSubMenuSelection / 100000, abs(gSubMenuSelection) % 100000);
+                snprintf(String, sizeof(String), "%3d.%05u", gSubMenuSelection / 100000, abs(gSubMenuSelection) % 100000);
             }
             else
             {
                 const char * ascii = INPUTBOX_GetAscii();
-                sprintf(String, "%.3s.%.3s  ",ascii, ascii + 3);
+                snprintf(String, sizeof(String), "%.3s.%.3s  ",ascii, ascii + 3);
             }
 
             UI_PrintString(String, menu_item_x1, menu_item_x2, 1, 8);
@@ -1142,7 +1142,7 @@ void UI_DisplayMenu(void)
         case MENU_W_N:
 #ifdef ENABLE_EXTRA_FILTER
             if (!RADIO_HasFilterChoice(gTxVfo)) {
-                strcpy(String, "6.25k");
+                memcpy(String, "6.25k", sizeof("6.25k"));
                 break;
             }
 #endif
@@ -1166,9 +1166,9 @@ void UI_DisplayMenu(void)
                 if (gSubMenuSelection == 0)
                     FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, 0);
                 else
-                    sprintf(String, "%u", gSubMenuSelection);
+                    snprintf(String, sizeof(String), "%u", gSubMenuSelection);
             #else
-                strcpy(String, gSubMenu_NA);
+                snprintf(String, sizeof(String), "%s", gSubMenu_NA);
             #endif
             break;
 
@@ -1183,7 +1183,7 @@ void UI_DisplayMenu(void)
             }
             if (m == MENU_ABR && gSubMenuSelection >= 61)
             {
-                strcpy(String, "ON");
+                memcpy(String, "ON", sizeof("ON"));
                 break;
             }
 
@@ -1202,13 +1202,13 @@ void UI_DisplayMenu(void)
                 gaugeMin = 5;
                 gaugeMax = 179;
             }
-            sprintf(String, "%02dm:%02ds", seconds / 60, seconds % 60);
+            snprintf(String, sizeof(String), "%02dm:%02ds", seconds / 60, seconds % 60);
             break;
         }
 
         case MENU_ABR_MIN:
         case MENU_ABR_MAX:
-            sprintf(String, "%d", gSubMenuSelection);
+            snprintf(String, sizeof(String), "%d", gSubMenuSelection);
             if(gIsInSubMenu)
                 BACKLIGHT_SetBrightness(gSubMenuSelection);
             // Obsolete ???
@@ -1217,7 +1217,7 @@ void UI_DisplayMenu(void)
             break;
 
         case MENU_AM:
-            strcpy(String, gModulationStr[gSubMenuSelection]);
+            snprintf(String, sizeof(String), "%s", gModulationStr[gSubMenuSelection]);
             break;
 
         case MENU_COMPAND:
@@ -1274,13 +1274,13 @@ void UI_DisplayMenu(void)
             {
                 const bool valid = RADIO_CheckValidChannel(gSubMenuSelection, false, 0);
 
-                UI_GenerateChannelStringEx(String, valid, gSubMenuSelection);
+                UI_GenerateChannelStringEx(String, sizeof(String), valid, gSubMenuSelection);
                 UI_PrintString(String, menu_item_x1, menu_item_x2, 0, 8);
 
                 if (valid && !gAskForConfirmation)
                 {   // show the frequency so that the user knows the channels frequency
                     const uint32_t frequency = SETTINGS_FetchChannelFrequency(gSubMenuSelection);
-                    sprintf(String, "%u.%05u", frequency / 100000, frequency % 100000);
+                    snprintf(String, sizeof(String), "%u.%05u", frequency / 100000, frequency % 100000);
                     UI_PrintString(String, menu_item_x1, menu_item_x2, 5, 8);
                 }
 
@@ -1295,7 +1295,7 @@ void UI_DisplayMenu(void)
         {
             const bool valid = RADIO_CheckValidChannel(gSubMenuSelection, false, 0);
 
-            UI_GenerateChannelStringEx(String, valid, gSubMenuSelection);
+            UI_GenerateChannelStringEx(String, sizeof(String), valid, gSubMenuSelection);
             UI_PrintString(String, menu_item_x1, menu_item_x2, 0, 8);
 
             if (valid)
@@ -1341,7 +1341,7 @@ void UI_DisplayMenu(void)
 
                 if (!gAskForConfirmation)
                 {   // show the frequency so that the user knows the channels frequency
-                    sprintf(String, "%u.%05u", frequency / 100000, frequency % 100000);
+                    snprintf(String, sizeof(String), "%u.%05u", frequency / 100000, frequency % 100000);
                     UI_PrintString(String, menu_item_x1, menu_item_x2, 5, 8);
                 }
             }
@@ -1354,7 +1354,7 @@ void UI_DisplayMenu(void)
             if (gSubMenuSelection == 0)
                 FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, 0);
             else
-                sprintf(String, "1:%u", gSubMenuSelection);
+                snprintf(String, sizeof(String), "1:%u", gSubMenuSelection);
             break;
 
         case MENU_TDR:
@@ -1370,11 +1370,11 @@ void UI_DisplayMenu(void)
         case MENU_SC_REV:
             if(gSubMenuSelection == 0)
             {
-                strcpy(String, "STOP");
+                memcpy(String, "STOP", sizeof("STOP"));
             }
             else if(gSubMenuSelection < 81)
             {
-                sprintf(String, "CARRIER\n%02ds:%03dms", ((gSubMenuSelection * 250) / 1000), ((gSubMenuSelection * 250) % 1000));
+                snprintf(String, sizeof(String), "CARRIER\n%02ds:%03dms", ((gSubMenuSelection * 250) / 1000), ((gSubMenuSelection * 250) % 1000));
                 //#if !defined(ENABLE_SPECTRUM) || !defined(ENABLE_FMRADIO)
                 //ST7565_Gauge(5, 1, 80, gSubMenuSelection);
                 gaugeLine = 5;
@@ -1384,7 +1384,7 @@ void UI_DisplayMenu(void)
             }
             else
             {
-                sprintf(String, "TIMEOUT\n%02dm:%02ds", (((gSubMenuSelection - 80) * 5) / 60), (((gSubMenuSelection - 80) * 5) % 60));
+                snprintf(String, sizeof(String), "TIMEOUT\n%02dm:%02ds", (((gSubMenuSelection - 80) * 5) / 60), (((gSubMenuSelection - 80) * 5) % 60));
                 //#if !defined(ENABLE_SPECTRUM) || !defined(ENABLE_FMRADIO)
                 //ST7565_Gauge(5, 80, 104, gSubMenuSelection);
                 gaugeLine = 5;
@@ -1402,31 +1402,31 @@ void UI_DisplayMenu(void)
             if (gSubMenuSelection == 0)
                 FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, 0);
             else
-                sprintf(String, "%u*100ms", gSubMenuSelection);
+                snprintf(String, sizeof(String), "%u*100ms", gSubMenuSelection);
             break;
 
         case MENU_LIST_CH:
         case MENU_S_LIST:
             if (gSubMenuSelection == SCAN_LIST_MODE_MIX && m == MENU_S_LIST)
-                strcpy(String, "MIX");
+                memcpy(String, "MIX", sizeof("MIX"));
             else if (gSubMenuSelection == SCAN_LIST_MODE_ALL)
-                strcpy(String, "ALL");
+                memcpy(String, "ALL", sizeof("ALL"));
             else if (gSubMenuSelection == 0 && m == MENU_LIST_CH)
-                strcpy(String, "OFF");
+                memcpy(String, "OFF", sizeof("OFF"));
             else {
                 const char *name = gListName[gSubMenuSelection - 1];
                 
                 // If first character is empty/invalid, display "N/A"
                 if (IsEmptyName(name, sizeof(gListName[0])))
-                    sprintf(String, "%02u", gSubMenuSelection);
+                    snprintf(String, sizeof(String), "%02u", gSubMenuSelection);
                 else
-                    sprintf(String, "%02u (%.3s)", gSubMenuSelection, name);
+                    snprintf(String, sizeof(String), "%02u (%.3s)", gSubMenuSelection, name);
             }
             break;
             
 #ifdef ENABLE_DTMF_CALLING
         case MENU_ANI_ID:
-            strcpy(String, gEeprom.ANI_DTMF_ID);
+            snprintf(String, sizeof(String), "%s", gEeprom.ANI_DTMF_ID);
             break;
 #endif
         case MENU_UPCODE:
@@ -1434,9 +1434,9 @@ void UI_DisplayMenu(void)
         {
             const char *code = m == MENU_UPCODE ? gEeprom.DTMF_UP_CODE : gEeprom.DTMF_DOWN_CODE;
             if (code[8] != '\0' && code[8] != 0xFF) {
-                sprintf(String, "%.8s\n%.8s", code, code + 8);
+                snprintf(String, sizeof(String), "%.8s\n%.8s", code, code + 8);
             } else {
-                sprintf(String, "%.8s", code);
+                snprintf(String, sizeof(String), "%.8s", code);
             }
             break;
         }
@@ -1447,11 +1447,11 @@ void UI_DisplayMenu(void)
             goto copy_menu_choice;
 
         case MENU_D_HOLD:
-            sprintf(String, "%ds", gSubMenuSelection);
+            snprintf(String, sizeof(String), "%ds", gSubMenuSelection);
             break;
 #endif
         case MENU_D_PRE:
-            sprintf(String, "%d*10ms", gSubMenuSelection);
+            snprintf(String, sizeof(String), "%d*10ms", gSubMenuSelection);
             break;
 
         case MENU_PTT_ID:
@@ -1466,7 +1466,7 @@ void UI_DisplayMenu(void)
         case MENU_D_LIST:
             gIsDtmfContactValid = DTMF_GetContact((int)gSubMenuSelection - 1, Contact);
             if (!gIsDtmfContactValid)
-                strcpy(String, "NULL");
+                memcpy(String, "NULL", sizeof("NULL"));
             else
                 memcpy(String, Contact, 8);
             break;
@@ -1495,7 +1495,7 @@ void UI_DisplayMenu(void)
             if (page == p++) {
                 // Page 0: firmware identity.
 #ifdef ENABLE_FEAT_F4HWN
-                sprintf(String, "%s\n%s", AUTHOR_STRING_2, DISPLAY_VERSION_STRING_2);
+                snprintf(String, sizeof(String), "%s\n%s", AUTHOR_STRING_2, DISPLAY_VERSION_STRING_2);
                 UI_PrintStringSmallNormal(Edition, menu_item_x1 - 1, menu_item_x2, 6);
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
                 /* Two 3x5 inverse-capsule labels on one line (scan-list "label"
@@ -1509,12 +1509,12 @@ void UI_DisplayMenu(void)
 
                 /* Only the last glyph varies (M / digit / ?), so poke it in place
                  * instead of pulling sprintf for a single character. */
-                strcpy(slot_lbl, "SLOT ?");
+                memcpy(slot_lbl, "SLOT ?", sizeof("SLOT ?"));
                 if (fw_slot == 0u)
                     slot_lbl[5] = 'M';
                 else if (fw_slot < MB_SLOT_COUNT)
                     slot_lbl[5] = (char)('0' + fw_slot);
-                strcpy(cfg_lbl, "CFG M");            /* bank 0 = base config, like SLOT M */
+                memcpy(cfg_lbl, "CFG M", sizeof("CFG M"));            /* bank 0 = base config, like SLOT M */
                 if (bank != 0u)
                     cfg_lbl[4] = (char)('0' + bank);
 
@@ -1533,7 +1533,7 @@ void UI_DisplayMenu(void)
                 UI_MENU_DrawFixedCapsule(cfg_lbl,  cfg_left,  cap_w, 5u * 8u + 1u);
 #endif
 #else
-                sprintf(String, "%u.%02uV\n%u%%",
+                snprintf(String, sizeof(String), "%u.%02uV\n%u%%",
                     gBatteryVoltageAverage / 100, gBatteryVoltageAverage % 100,
                     BATTERY_VoltsToPercent(gBatteryVoltageAverage));
 #endif
@@ -1541,7 +1541,7 @@ void UI_DisplayMenu(void)
             }
 #ifdef ENABLE_FEAT_F4HWN
             if (page == p++) {
-                strcpy(top_right_badge, "BUILD");
+                memcpy(top_right_badge, "BUILD", sizeof("BUILD"));
                 UI_PrintStringSmallNormal(BuildDate, menu_item_x1 - 1, menu_item_x2, 3);
                 UI_PrintStringSmallNormal(BuildTime, menu_item_x1 - 1, menu_item_x2, 4);
                 UI_PrintStringSmallNormal(BuildCommit, menu_item_x1 - 1, menu_item_x2, 6);
@@ -1553,9 +1553,9 @@ void UI_DisplayMenu(void)
             if (page == p++) {
                 char val[16];
 
-                strcpy(top_right_badge, "BATTERY");
+                memcpy(top_right_badge, "BATTERY", sizeof("BATTERY"));
 
-                sprintf(val, "%u.%02uV %u%%",
+                snprintf(val, sizeof(val), "%u.%02uV %u%%",
                     gBatteryVoltageAverage / 100, gBatteryVoltageAverage % 100,
                     BATTERY_VoltsToPercent(gBatteryVoltageAverage));
                 UI_PrintStringSmallNormal(val, menu_item_x1 - 1, menu_item_x2, 3);
@@ -1576,14 +1576,14 @@ void UI_DisplayMenu(void)
                 char val[16];
 
                 // MEMORY title capsule centered in right zone, fb line 1.
-                strcpy(top_right_badge, "MEMORY");
+                memcpy(top_right_badge, "MEMORY", sizeof("MEMORY"));
 
                 // Flash + SRAM values stacked below, normal small font, with a fb-line of breathing space.
-                sprintf(val, "FLASH %u.%u%%",
+                snprintf(val, sizeof(val), "FLASH %u.%u%%",
                         (unsigned)(flash_pct / 100), (unsigned)((flash_pct / 10) % 10));
                 UI_PrintStringSmallNormal(val, menu_item_x1 - 1, menu_item_x2, 3);
 
-                sprintf(val, "SRAM  %u.%u%%",
+                snprintf(val, sizeof(val), "SRAM  %u.%u%%",
                         (unsigned)(ram_pct / 100), (unsigned)((ram_pct / 10) % 10));
                 UI_PrintStringSmallNormal(val, menu_item_x1 - 1, menu_item_x2, 5);
 
@@ -1597,7 +1597,7 @@ void UI_DisplayMenu(void)
             if (page == p || page == p + 1) {
                 const bool is_wiki = (page == (p + 1));
 
-                strcpy(top_right_badge, is_wiki ? "WIKI" : "CODE");
+                snprintf(top_right_badge, sizeof(top_right_badge), "%s", is_wiki ? "WIKI" : "CODE");
                 UI_DrawQRCode(is_wiki, 72, 28);
                 
                 already_printed = true;
@@ -1619,7 +1619,7 @@ void UI_DisplayMenu(void)
 #else
             if(!gIsInSubMenu && gUnlockAllTxConfCnt>0 && gUnlockAllTxConfCnt<10)
 #endif
-                strcpy(String, "READ\nMANUAL");
+                memcpy(String, "READ\nMANUAL", sizeof("READ\nMANUAL"));
             else
                 FW_ASSETS_STRCPY(String, gSubMenu_F_LOCK, gSubMenuSelection);
             break;
@@ -1632,7 +1632,7 @@ void UI_DisplayMenu(void)
 
                     writeXtalFreqCal(gSubMenuSelection, false);
 
-                    sprintf(String, "%d\n%u.%06u\nMHz",
+                    snprintf(String, sizeof(String), "%d\n%u.%06u\nMHz",
                         gSubMenuSelection,
                         xtal_Hz / 1000000, xtal_Hz % 1000000);
                 }
@@ -1642,7 +1642,7 @@ void UI_DisplayMenu(void)
         case MENU_BATCAL:
         {
             const uint16_t vol = (uint32_t)gBatteryVoltageAverage * gBatteryCalibration[3] / gSubMenuSelection;
-            sprintf(String, "%u.%02uV\n%u", vol / 100, vol % 100, gSubMenuSelection);
+            snprintf(String, sizeof(String), "%u.%02uV\n%u", vol / 100, vol % 100, gSubMenuSelection);
             break;
         }
 
@@ -1656,7 +1656,7 @@ void UI_DisplayMenu(void)
 
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
         case MENU_SET_CFG:
-            strcpy(String, "CFG M");         /* bank 0 = base config, like SysInfo */
+            memcpy(String, "CFG M", sizeof("CFG M"));         /* bank 0 = base config, like SysInfo */
             if (gSubMenuSelection != 0)
                 String[4] = (char)('0' + gSubMenuSelection);
             break;
@@ -1671,7 +1671,7 @@ void UI_DisplayMenu(void)
             const uint8_t action = gSubMenuSelection;
             FW_ASSETS_STRCPY(String, gSubMenu_SIDEFUNCTIONS, gSubMenuSelection);
             if (!ACTION_IsAvailable(action)) {
-                strcpy(top_right_badge, "N/A");
+                memcpy(top_right_badge, "N/A", sizeof("N/A"));
                 top_right_badge_line = 5;
             }
             break;
@@ -1679,42 +1679,42 @@ void UI_DisplayMenu(void)
 
 #ifdef ENABLE_CW_MODULATOR
 		case MENU_CW_FREQ:
-			sprintf(String, "Tone\n%d Hz", 450 + gSubMenuSelection * 50);
+			snprintf(String, sizeof(String), "Tone\n%d Hz", 450 + gSubMenuSelection * 50);
 			break;
 
 		case MENU_CW_SIDETONE_LEVEL:
 			if (gSubMenuSelection == 0)
-				strcpy(String, "Tone vol\nOFF");
+				memcpy(String, "Tone vol\nOFF", sizeof("Tone vol\nOFF"));
 			else
-				sprintf(String, "Tone vol\n%u", gSubMenuSelection);
+				snprintf(String, sizeof(String), "Tone vol\n%u", gSubMenuSelection);
 			break;
 
 		case MENU_CW_KEYER_MODE:
-			strcpy(String, gSubMenu_CW_KEYER_MODE[gSubMenuSelection]);
+			snprintf(String, sizeof(String), "%s", gSubMenu_CW_KEYER_MODE[gSubMenuSelection]);
 			break;
 
 		case MENU_CW_KEY_WPM:
-			sprintf(String, "%d WPM", gSubMenuSelection);
+			snprintf(String, sizeof(String), "%d WPM", gSubMenuSelection);
 			break;
 
 		case MENU_CW_KEY_INPUT:
-			strcpy(String, gSubMenu_CW_KEY_INPUT[gSubMenuSelection]);
+			snprintf(String, sizeof(String), "%s", gSubMenu_CW_KEY_INPUT[gSubMenuSelection]);
 			break;
 
 		case MENU_CW_BKIN:
-			sprintf(String, "Break-In\n%s", gSubMenuSelection ? "ON" : "OFF");
+			snprintf(String, sizeof(String), "Break-In\n%s", gSubMenuSelection ? "ON" : "OFF");
 			break;
 
 		case MENU_CW_HANG:
-			sprintf(String, "Hang\n%d ms", gSubMenuSelection * 10);
+			snprintf(String, sizeof(String), "Hang\n%d ms", gSubMenuSelection * 10);
 			break;
 
 		case MENU_CW_MSG_REPEAT:
-			sprintf(String, "%d s", gSubMenuSelection);
+			snprintf(String, sizeof(String), "%d s", gSubMenuSelection);
 			break;
 
 		case MENU_CW_ROGER_DITS:
-			sprintf(String, "Dah\n%d dits", gSubMenuSelection);
+			snprintf(String, sizeof(String), "Dah\n%d dits", gSubMenuSelection);
 			break;
 
 		case MENU_CW_MSG1:
@@ -1738,9 +1738,9 @@ void UI_DisplayMenu(void)
 
 					// Show recording count on line 5 (not 6 which gets cut off)
 					if (gCW_RecordLength >= CW_MACRO_MAX_LEN) {
-						sprintf(String, "FULL! %u", gCW_RecordLength);
+						snprintf(String, sizeof(String), "FULL! %u", gCW_RecordLength);
 					} else {
-						sprintf(String, "REC %u/%u", gCW_RecordLength, CW_MACRO_MAX_LEN);
+						snprintf(String, sizeof(String), "REC %u/%u", gCW_RecordLength, CW_MACRO_MAX_LEN);
 					}
 					UI_PrintString(String, menu_item_x1, menu_item_x2, 5, 8);
 
@@ -1749,7 +1749,7 @@ void UI_DisplayMenu(void)
 					uint8_t macroIdx = UI_MENU_GetCurrentMenuId() - MENU_CW_MSG1;
 					uint8_t len = CW_GetMacroLength(macroIdx);
 					if (len == 0) {
-						strcpy(String, "empty");
+						memcpy(String, "empty", sizeof("empty"));
 					} else {
 						// "<first 9 chars>\n<n> chars", laid out by the shared value printer below
 						CW_FormatMacroDisplay(macroIdx, String, 9);
@@ -1757,7 +1757,7 @@ void UI_DisplayMenu(void)
 					}
 				} else {
 					// record/play/repeat
-					strcpy(String, gSubMenu_CW_MSG[gSubMenuSelection-1]);
+					snprintf(String, sizeof(String), "%s", gSubMenu_CW_MSG[gSubMenuSelection-1]);
 				}
 			}
 			break;
@@ -1771,7 +1771,7 @@ void UI_DisplayMenu(void)
             }
             else if(gSubMenuSelection < 121)
             {
-                sprintf(String, "%dh:%02dm", (gSubMenuSelection / 60), (gSubMenuSelection % 60));
+                snprintf(String, sizeof(String), "%dh:%02dm", (gSubMenuSelection / 60), (gSubMenuSelection % 60));
                 //#if !defined(ENABLE_SPECTRUM) || !defined(ENABLE_FMRADIO)
                 //ST7565_Gauge(4, 1, 120, gSubMenuSelection);
                 gaugeLine = 4;
@@ -1794,11 +1794,11 @@ void UI_DisplayMenu(void)
 
         case MENU_SET_CTR:
             #ifdef ENABLE_FEAT_F4HWN_CTR
-                sprintf(String, "%d", gSubMenuSelection);
+                snprintf(String, sizeof(String), "%d", gSubMenuSelection);
                 gSetting_set_ctr = gSubMenuSelection;
                 ST7565_ContrastAndInv();
             #else
-                strcpy(String, gSubMenu_NA);
+                snprintf(String, sizeof(String), "%s", gSubMenu_NA);
             #endif
             break;
 
@@ -1807,14 +1807,14 @@ void UI_DisplayMenu(void)
                 FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, gSubMenuSelection);
                 ST7565_ContrastAndInv();
             #else
-                strcpy(String, gSubMenu_NA);
+                snprintf(String, sizeof(String), "%s", gSubMenu_NA);
             #endif
             break;
 
         case MENU_TX_LOCK:
             if(TX_freq_check(gEeprom.VfoInfo[gEeprom.TX_VFO].pTX->Frequency) == 0)
             {
-                strcpy(String, "Inside\nF Lock\nPlan");
+                memcpy(String, "Inside\nF Lock\nPlan", sizeof("Inside\nF Lock\nPlan"));
             }
             else
             {
@@ -1833,7 +1833,7 @@ void UI_DisplayMenu(void)
 
         #ifdef ENABLE_FEAT_F4HWN_SET_FNT
             case MENU_SET_FNT:
-                sprintf(String, "Font %u", (unsigned)gSubMenuSelection + 1u);
+                snprintf(String, sizeof(String), "Font %u", (unsigned)gSubMenuSelection + 1u);
                 UI_PrintStringWithFont(String, menu_item_x1, menu_item_x2, 0, 8,
                                        (uint8_t)gSubMenuSelection);
                 already_printed = true;
@@ -1850,22 +1850,22 @@ void UI_DisplayMenu(void)
             case MENU_SET_AUD:
                 if(gTxVfo->Modulation == MODULATION_AM) {
                     FW_ASSETS_STRCPY(String, gSubMenu_SET_AUD_AM, gSubMenuSelection);
-                    strcpy(top_right_badge, "AM");
+                    memcpy(top_right_badge, "AM", sizeof("AM"));
                 }
                 else if (gTxVfo->Modulation == MODULATION_USB) {
-                    strcpy(String, "USB");
-                    strcpy(top_right_badge, "USB");
+                    memcpy(String, "USB", sizeof("USB"));
+                    memcpy(top_right_badge, "USB", sizeof("USB"));
                 }
                 else {
                     FW_ASSETS_STRCPY(String, gSubMenu_SET_AUD_FM, gSubMenuSelection);
-                    strcpy(top_right_badge, "FM");
+                    memcpy(top_right_badge, "FM", sizeof("FM"));
                 }
                 break;
 
             case MENU_SET_RXG:
                 FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, gSubMenuSelection);
                 if (RADIO_IsRxCompanderOn(gTxVfo)) {   // forced ON by the RX expander
-                    strcpy(top_right_badge, "COMPND");
+                    memcpy(top_right_badge, "COMPND", sizeof("COMPND"));
                     top_right_badge_line = 5;
                 }
                 break;
@@ -1885,7 +1885,7 @@ void UI_DisplayMenu(void)
                 }
                 else if(gSubMenuSelection < 64)
                 {
-                    sprintf(String, "%02u", gSubMenuSelection);
+                    snprintf(String, sizeof(String), "%02u", gSubMenuSelection);
                     //#if !defined(ENABLE_SPECTRUM) || !defined(ENABLE_FMRADIO)
                     //ST7565_Gauge(4, 1, 63, gSubMenuSelection);
                     gaugeLine = 4;
@@ -1990,7 +1990,7 @@ void UI_DisplayMenu(void)
     if (m == MENU_D_LIST && gIsDtmfContactValid) {
         Contact[11] = 0;
         memcpy(&gDTMF_ID, Contact + 8, 4);
-        sprintf(String, "ID:%4s", gDTMF_ID);
+        snprintf(String, sizeof(String), "ID:%4s", gDTMF_ID);
         UI_PrintString(String, menu_item_x1, menu_item_x2, 4, 8);
     }
 #endif
@@ -2000,7 +2000,7 @@ void UI_DisplayMenu(void)
 
     if (is_ctcs || is_dcs) {
         if (gSubMenuSelection == 0) {
-            strcpy(top_right_badge, is_ctcs ? "00/00" : "000/00");
+            snprintf(top_right_badge, sizeof(top_right_badge), "%s", is_ctcs ? "00/00" : "000/00");
         } else {
             const uint8_t approved_index = is_ctcs ? 
                 DCS_GetCtcssApprovedIndex(gSubMenuSelection - 1) : 
@@ -2009,16 +2009,16 @@ void UI_DisplayMenu(void)
             const uint8_t width = is_ctcs ? 2 : 3;
 
             if (approved_index != 0xFF) {
-                sprintf(top_right_badge, "%0*u/%02u", width, (unsigned)gSubMenuSelection, (unsigned)approved_index + 1);
+                snprintf(top_right_badge, sizeof(top_right_badge), "%0*u/%02u", width, (unsigned)gSubMenuSelection, (unsigned)approved_index + 1);
             } else {
-                sprintf(top_right_badge, "%0*u/--", width, (unsigned)gSubMenuSelection);
+                snprintf(top_right_badge, sizeof(top_right_badge), "%0*u/--", width, (unsigned)gSubMenuSelection);
             }
         }
     }
 
 #ifdef ENABLE_DTMF_CALLING
     if (m == MENU_D_LIST) {
-        sprintf(top_right_badge, "%03d", gSubMenuSelection);
+        snprintf(top_right_badge, sizeof(top_right_badge), "%03d", gSubMenuSelection);
     }
 #endif
 

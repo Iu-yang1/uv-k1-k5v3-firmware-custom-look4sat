@@ -51,7 +51,7 @@ void UI_DisplayScanner(void)
 
     // 2nd line
     if (gScanSingleFrequency || (gScanCssState != SCAN_CSS_STATE_OFF && gScanCssState != SCAN_CSS_STATE_FAILED)) {
-        sprintf(String, "Freq:%u.%05u", gScanFrequency / 100000, gScanFrequency % 100000);
+        snprintf(String, sizeof(String), "Freq:%u.%05u", gScanFrequency / 100000, gScanFrequency % 100000);
     } else {
         UI_LoadText(String, sizeof(String), UI_TEXT_SCANNER_FREQ_UNKNOWN);
     }
@@ -64,9 +64,9 @@ void UI_DisplayScanner(void)
     } else if (!gScanUseCssResult) {
         UI_LoadText(String, sizeof(String), UI_TEXT_SCANNER_TONE_NONE);
     } else if (gScanCssResultType == CODE_TYPE_CONTINUOUS_TONE) {
-        sprintf(String, "CTCSS:%u.%uHz", CTCSS_Options[gScanCssResultCode] / 10, CTCSS_Options[gScanCssResultCode] % 10);
+        snprintf(String, sizeof(String), "CTCSS:%u.%uHz", CTCSS_Options[gScanCssResultCode] / 10, CTCSS_Options[gScanCssResultCode] % 10);
     } else {
-        sprintf(String, "DCS:D%03oN", DCS_GetOption(gScanCssResultCode));
+        snprintf(String, sizeof(String), "DCS:D%03oN", DCS_GetOption(gScanCssResultCode));
     }
  
     UI_PrintString(String, 2, 0, 5, 8);

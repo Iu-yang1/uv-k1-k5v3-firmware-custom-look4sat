@@ -315,16 +315,16 @@ static uint8_t FOXHUNT_FillCount(int16_t dbm)
 }
 
 // Build the IARU S-meter reading string (e.g. "S7" or "S9+30").
-static void FOXHUNT_BuildS(char *out, int16_t dbm)
+static void FOXHUNT_BuildS(char *out, size_t size, int16_t dbm)
 {
     if (dbm >= -93) {
         int16_t over = dbm - (-93);
         if (over > 40) over = 40;
-        sprintf(out, "S9+%02d", over);
+        snprintf(out, size, "S9+%02d", over);
     } else if (dbm < -141) {
-        sprintf(out, "S0");
+        snprintf(out, size, "S0");
     } else {
-        sprintf(out, "S%d", (dbm + 147) / 6);
+        snprintf(out, size, "S%d", (dbm + 147) / 6);
     }
 }
 
@@ -454,7 +454,7 @@ static void FOXHUNT_DrawRightSmall(const char *s, uint8_t rightX, uint8_t line)
 // beacon screens.
 static void FOXHUNT_DrawFreqBR(uint32_t freq)
 {
-    sprintf(str, "%u.%05u", freq / 100000, freq % 100000);
+    snprintf(str, sizeof(str), "%u.%05u", freq / 100000, freq % 100000);
     FOXHUNT_DrawRightSmall(str, 126, 6);
 }
 
@@ -503,7 +503,7 @@ static void FOXHUNT_Draw(void)
 
     // Hero level, floating: the big number renders naturally (left-anchored) and
     // the "dBm" unit follows right after it, so the block flows with the width.
-    sprintf(big, "%d", curDbm);
+    snprintf(big, sizeof(big), "%d", curDbm);
     UI_DisplayFrequency(big, 2, 0, false);
     UI_PrintStringSmallNormal("dBm", (uint8_t)(strlen(big) * 13 + 4), 0, 1);
 
@@ -517,7 +517,7 @@ static void FOXHUNT_Draw(void)
     // stable). "dBm" right-anchored to x126, the value 2 px to its left (a real
     // space would be 7 px), so they are drawn as two separate strings.
     if (trendDelta != 0) {
-        sprintf(str, "%+03d", trendDelta);   // sign + 2 digits, e.g. "+05" / "-12"
+        snprintf(str, sizeof(str), "%+03d", trendDelta);   // sign + 2 digits, e.g. "+05" / "-12"
         UI_PrintStringSmallNormal("dBm", 127 - 3 * 7, 0, 1);
         FOXHUNT_DrawRightSmall(str, 127 - 3 * 7 - 2, 1);   // value left of "dBm"
     }
@@ -525,11 +525,11 @@ static void FOXHUNT_Draw(void)
     // Context line: peak hold (left), min hold (centre) and S-meter (right) as small
     // inverse labels (scan-list tag style, 4 px/char). PK and MN bracket a body-scan
     // rotation — the deeper MN sits below PK, the sharper the null.
-    sprintf(str, "PK %d", peakDbm);
+    snprintf(str, sizeof(str), "PK %d", peakDbm);
     FOXHUNT_Tag(str, 4, 2);
-    sprintf(str, "MN %d", minDbm);
+    snprintf(str, sizeof(str), "MN %d", minDbm);
     FOXHUNT_Tag(str, (uint8_t)((LCD_WIDTH - strlen(str) * 4) / 2), 2);
-    FOXHUNT_BuildS(sMeter, curDbm);
+    FOXHUNT_BuildS(sMeter, sizeof(sMeter), curDbm);
     GUI_DisplaySmallestInverse(sMeter, 126 - strlen(sMeter) * 4, 2, false, true, 125);
 
     // Main gauge, toggled by the 2 key: the S-meter staircase, or a full-width
@@ -550,9 +550,9 @@ static void FOXHUNT_Draw(void)
     // Front-end ladder as an inverse label (left), tuned frequency (right). The PGA
     // steps show "ATT xxdB"; the two front-end steps show "BYP" / "BYP+".
     if (attStep < FOXHUNT_ATT_BYP0)
-        sprintf(str, "ATT %ddB", FOXHUNT_ATT_DB[attStep]);
+        snprintf(str, sizeof(str), "ATT %ddB", FOXHUNT_ATT_DB[attStep]);
     else
-        strcpy(str, (attStep == FOXHUNT_ATT_BYP0) ? "BYP" : "BYP+");
+        snprintf(str, sizeof(str), "%s", (attStep == FOXHUNT_ATT_BYP0) ? "BYP" : "BYP+");
     FOXHUNT_Tag(str, 4, 6);
     FOXHUNT_DrawFreqBR(gRxVfo->pRX->Frequency);
 }
@@ -876,7 +876,7 @@ static void FOXHUNT_DrawTxSeconds(void)
     const uint8_t sec = (uint8_t)((beaconTxMsLeft + 999u) / 1000u);
     memset(gFrameBuffer[0], 0, sizeof(gFrameBuffer[0]));
     UI_PrintStringSmallNormal("TX", 1, 0, 0);
-    sprintf(str, "%02us", sec);
+    snprintf(str, sizeof(str), "%02us", sec);
     FOXHUNT_DrawRightSmall(str, 127, 0);
     beaconTxSecShown = sec;
 }
@@ -1096,29 +1096,29 @@ static void FOXHUNT_BuildBeaconMsg(void)
 {
     if (foxFox == FOXHUNT_FOX_CALL || foxFox == FOXHUNT_FOX_CALL_MOE) {
         if (foxCall[0] != '\0' && foxFox == FOXHUNT_FOX_CALL_MOE)
-            sprintf(beaconMsg, "%s MOE", foxCall);
+            snprintf(beaconMsg, sizeof(beaconMsg), "%s MOE", foxCall);
         else if (foxCall[0] != '\0')
-            strcpy(beaconMsg, foxCall);
+            snprintf(beaconMsg, sizeof(beaconMsg), "%s", foxCall);
         else
-            strcpy(beaconMsg, "MOE");
+            memcpy(beaconMsg, "MOE", sizeof("MOE"));
     } else if (foxFox == FOXHUNT_FOX_MO) {
-        strcpy(beaconMsg, "MO");                // ARDF finish/home beacon
+        memcpy(beaconMsg, "MO", sizeof("MO"));                // ARDF finish/home beacon
     } else {
-        sprintf(beaconMsg, "MO%c", FOXHUNT_FOX_TAIL[foxFox]);
+        snprintf(beaconMsg, sizeof(beaconMsg), "MO%c", FOXHUNT_FOX_TAIL[foxFox]);
     }
 }
 
 // Short label for the FOX setting: "FOX CALL", "FOX CALL MOE", or "FOX MOx".
-static void FOXHUNT_FoxLabel(char *out)
+static void FOXHUNT_FoxLabel(char *out, size_t size)
 {
     if (foxFox == FOXHUNT_FOX_CALL)
-        strcpy(out, "FOX CALL");
+        snprintf(out, size, "%s", "FOX CALL");
     else if (foxFox == FOXHUNT_FOX_CALL_MOE)
-        strcpy(out, "FOX CALL MOE");
+        snprintf(out, size, "%s", "FOX CALL MOE");
     else if (foxFox == FOXHUNT_FOX_MO)
-        strcpy(out, "FOX MO");
+        snprintf(out, size, "%s", "FOX MO");
     else
-        sprintf(out, "FOX MO%c", FOXHUNT_FOX_TAIL[foxFox]);
+        snprintf(out, size, "FOX MO%c", FOXHUNT_FOX_TAIL[foxFox]);
 }
 
 // Draw the transmitted portion of the message. CALL_MOE splits on the space: callsign
@@ -1201,7 +1201,7 @@ static void FOXHUNT_BeaconDraw(bool txNow, uint16_t idleLeft)
     } else {
         // Silence phase: big "IDLE" with the countdown to the next burst below it.
         UI_PrintString("IDLE", 0, 127, 1, 10);
-        sprintf(str, "%02us", idleLeft);
+        snprintf(str, sizeof(str), "%02us", idleLeft);
         UI_PrintString(str, 0, 127, 3, 10);
     }
 
@@ -1209,13 +1209,13 @@ static void FOXHUNT_BeaconDraw(bool txNow, uint16_t idleLeft)
     // FOX shifted left with the keying mode (TONE/CARR) right-aligned beside it, so the pair
     // spans roughly the width of the TX frequency drawn just below on line 6
     // (FOXHUNT_BeaconChrome). Keys: 1 TX, 2 IDLE, 3 FOX, 4 mode; editable in either phase.
-    sprintf(str, "TX %us", beaconTx);
+    snprintf(str, sizeof(str), "TX %us", beaconTx);
     FOXHUNT_Tag(str, 4, 5);
-    sprintf(str, "IDLE %us", beaconIdle);
+    snprintf(str, sizeof(str), "IDLE %us", beaconIdle);
     FOXHUNT_Tag(str, 4, 6);
     const char *mode = beaconCarrierKeyed ? "CARR" : "TONE";
     const uint8_t modeX = (uint8_t)(125 - strlen(mode) * 4);
-    FOXHUNT_FoxLabel(str);
+    FOXHUNT_FoxLabel(str, sizeof(str));
     FOXHUNT_Tag(str, (uint8_t)(modeX - 5u - strlen(str) * 4u), 5);
     FOXHUNT_Tag(mode, modeX, 5);
 }

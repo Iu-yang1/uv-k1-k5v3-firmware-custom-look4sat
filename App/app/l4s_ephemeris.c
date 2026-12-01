@@ -18,10 +18,10 @@ bool L4S_EphClockRead(L4S_EphClock *clock, uint32_t tick, uint64_t *utc_ms)
 
 static int32_t interpolate(int32_t a, int32_t b, uint32_t elapsed, uint32_t interval)
 {
-    /* 16-bit endpoints and <=60 s interval: use 64 bits for the product. */
-    const int64_t product = (int64_t)(b - a) * elapsed;
-    return a + (int32_t)((product + (product < 0 ? -(int64_t)(interval / 2) :
-           (int64_t)(interval / 2))) / interval);
+    const int32_t delta = b - a;
+    const uint32_t magnitude = (uint32_t)(delta < 0 ? -delta : delta);
+    const int32_t step = (int32_t)((magnitude * elapsed + interval / 2) / interval);
+    return a + (delta < 0 ? -step : step);
 }
 
 static bool valid_angles(const L4S_EphPoint *p)
@@ -88,10 +88,10 @@ bool L4S_EphTarget(uint32_t base, int32_t offset, int32_t correction,
 {
     if (!base || step < 10 || step > 10000 || step % 10) return false;
     int64_t raw = (int64_t)base + offset;
-    if (raw <= 0) return false;
-    raw = ((raw + step / 2) / step) * step + correction;
+    if (raw <= 0 || raw > UINT32_MAX - step) return false;
+    raw = (int64_t)(((uint32_t)raw + step / 2) / step) * step + correction;
     if (raw < 5 || raw > UINT32_MAX - 5) return false;
-    *target = (uint32_t)((raw + 5) / 10 * 10);
+    *target = ((uint32_t)raw + 5) / 10 * 10;
     return true;
 }
 
@@ -151,13 +151,13 @@ static bool read_pass(L4S_EphRead read, void *ctx, const L4S_EphBank *bank,
     return true;
 }
 
-bool L4S_EphReadBank(L4S_EphRead read, void *ctx, L4S_EphBank *out)
+static bool read_bank(L4S_EphRead read, void *ctx, L4S_EphBank *out, uint32_t marker)
 {
     uint8_t h[64];
     if (!read(ctx, 0, h, sizeof(h))) return false;
     if (read32(h) != 0x3145344cu || read16(h + 4) != L4S_EPH_VERSION ||
         read16(h + 6) != L4S_EPH_BANK_HEADER ||
-        read32(h + L4S_EPH_COMMIT_OFFSET) != L4S_EPH_COMMITTED ||
+        read32(h + L4S_EPH_COMMIT_OFFSET) != marker ||
         (crc32_update(UINT32_MAX, h, 52) ^ UINT32_MAX) != read32(h + 52)) return false;
     L4S_EphBank bank = {
         .used = read32(h + 8), .generation = read32(h + 12), .count = read16(h + 16),
@@ -185,6 +185,16 @@ bool L4S_EphReadBank(L4S_EphRead read, void *ctx, L4S_EphBank *out)
     if (offset != bank.used) return false;
     *out = bank;
     return true;
+}
+
+bool L4S_EphReadBank(L4S_EphRead read, void *ctx, L4S_EphBank *out)
+{
+    return read_bank(read, ctx, out, L4S_EPH_COMMITTED);
+}
+
+bool L4S_EphReadStaged(L4S_EphRead read, void *ctx, L4S_EphBank *out)
+{
+    return read_bank(read, ctx, out, UINT32_MAX);
 }
 
 bool L4S_EphReadPass(L4S_EphRead read, void *ctx, const L4S_EphBank *bank,

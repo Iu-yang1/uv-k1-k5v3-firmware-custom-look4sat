@@ -49,9 +49,14 @@ void UI_DisplayL4s(void)
         ST7565_BlitFullScreen();return;
     }
     if (menu->open) { display_menu(s,menu); return; }
-    if (!s->session && !s->applied.rx_hz && !s->context_valid) {
+    if (!L4S_TrackingActive(s)) {
         UI_PrintStringSmallNormal("LOOK4SAT",0,127,0);
+        #ifdef ENABLE_L4S_OFFLINE
+        UI_PrintStringSmallNormal(s->error?"SYNC / NO PASS":"MENU:OFFLINE",0,127,2);
+        UI_PrintStringSmallNormal("CONNECT USB",0,127,4);
+#else
         UI_PrintStringSmallNormal("CONNECT USB",0,127,3);
+#endif
         UI_PrintStringSmallNormal("EXIT:BACK",0,127,6);
         ST7565_BlitFullScreen();return;
     }
@@ -59,7 +64,11 @@ void UI_DisplayL4s(void)
     char *suffix=strchr(text,'(');
     if(suffix) {while(suffix>text && suffix[-1]==' ')suffix--;*suffix=0;}
     UI_PrintStringSmallNormal(text,0,0,0);
+#ifdef ENABLE_L4S_OFFLINE
+    UI_PrintStringSmallNormal(s->offline?"OF":"USB",107,0,0);
+#else
     UI_PrintStringSmallNormal(mode,112,0,0);
+#endif
     char signal[12];
     if(s->rssi_dbm==L4S_RSSI_UNKNOWN)snprintf_(signal,sizeof(signal),"---dBm");
     else snprintf_(signal,sizeof(signal),"%ddBm",RSSI_DisplayDbm(s->rssi_dbm));
@@ -88,6 +97,9 @@ void UI_DisplayL4s(void)
     }
     if (s->error) snprintf_(text,sizeof(text),"%s E:%02u EXIT:STOP",mode,s->error);
     if(!s->mode_ready)snprintf_(text,sizeof(text),"WAIT PHONE SYNC");
+#ifdef ENABLE_L4S_OFFLINE
+    if(s->offline&&s->pass_phase==1)snprintf_(text,sizeof(text),"AOS %u:%02u",(unsigned)(s->pass_seconds/60),(unsigned)(s->pass_seconds%60));
+#endif
     UI_PrintStringSmallNormal(text,0,0,6);
     ST7565_BlitFullScreen();
 }

@@ -56,11 +56,14 @@ static void stop(L4S_State *s, uint8_t error)
 
 void L4S_Abort(L4S_State *s, uint8_t reason)
 {
-    if (!s->session) return;
+    if (!L4S_TrackingActive(s)) return;
     s->aborts++;
     stop(s, reason);
-    s->retired_session = s->session;
+    if (s->session) s->retired_session = s->session;
     s->session = 0;
+#ifdef ENABLE_L4S_OFFLINE
+    s->offline = false;
+#endif
     s->pair_ready = s->mode_ready = false;
     s->ops->leave();
 }
@@ -70,7 +73,7 @@ void L4S_StopTx(L4S_State *s, uint8_t reason) { stop(s,reason); }
 uint8_t L4S_LocalPtt(L4S_State *s, bool pressed, uint32_t now)
 {
     L4S_Tick(s,now);
-    if (!s->session) return L4S_BAD_SESSION;
+    if (!L4S_TrackingActive(s)) return L4S_BAD_SESSION;
     if (!pressed) {
         if (s->owner==L4S_TX_LOCAL) stop(s,0);
         return L4S_APPLIED;
@@ -92,12 +95,12 @@ uint8_t L4S_LocalPtt(L4S_State *s, bool pressed, uint32_t now)
 
 void L4S_Tick(L4S_State *s, uint32_t now)
 {
-    if (!s->session) return;
+    if (!L4S_TrackingActive(s)) return;
     if(s->pass_phase && (uint32_t)(now-s->pass_updated)>=1000){
         uint32_t seconds=(now-s->pass_updated)/1000;s->pass_updated+=seconds*1000;
         s->pass_seconds=seconds>s->pass_seconds?0:s->pass_seconds-seconds;
     }
-    if ((uint32_t)(now - s->last_alive) >= L4S_TIMEOUT_MS) { L4S_Abort(s, L4S_TIMEOUT); return; }
+    if (s->session && (uint32_t)(now - s->last_alive) >= L4S_TIMEOUT_MS) { L4S_Abort(s, L4S_TIMEOUT); return; }
     if (s->owner == L4S_TX_CW) {
         if (s->ops->cw_failed()) {
             stop(s, L4S_TX_REJECTED); s->cw_state = L4S_CW_FAILED;
@@ -162,6 +165,9 @@ static uint8_t execute(L4S_State *s, uint16_t cmd, const uint8_t *p, size_t n)
         if(!s->ops->apply_settings(&c))return L4S_BUSY;
         s->settings=c;s->user_modified=true;s->profile_generation++;s->pair_ready=false;return L4S_APPLIED;
     }
+#ifdef ENABLE_L4S_OFFLINE
+    case L4S_EPHEMERIS: return s->ops->ephemeris ? s->ops->ephemeris(p,n) : L4S_UNSUPPORTED;
+#endif
     case L4S_MACROS:return s->ops->macros?s->ops->macros(p,n):L4S_UNSUPPORTED;
     case L4S_PROFILE_STORE: {
         uint8_t result=s->ops->store ? s->ops->store(p,n) : L4S_UNSUPPORTED;
@@ -259,7 +265,7 @@ static uint8_t execute(L4S_State *s, uint16_t cmd, const uint8_t *p, size_t n)
 
 uint8_t L4S_LocalCw(L4S_State *s,const uint8_t *text,uint8_t length,uint32_t now)
 {
-    L4S_Tick(s,now);if(!s->session)return L4S_BAD_SESSION;
+    L4S_Tick(s,now);if(!L4S_TrackingActive(s))return L4S_BAD_SESSION;
     if(!length||length>L4S_MAX_TEXT)return L4S_RANGE;
     uint8_t p[L4S_MAX_TEXT+2];p[0]=s->settings.wpm;p[1]=length;memcpy(p+2,text,length);
     uint8_t result=execute(s,L4S_CW,p,length+2);
@@ -272,7 +278,11 @@ size_t L4S_Handle(L4S_State *s, const uint8_t *body, size_t length, uint32_t now
     if (length < 12 || length > L4S_MAX_BODY || L4S_Read16(body+2) != length - 4) {s->length_errors++;return 0;}
     const uint16_t cmd=L4S_Read16(body), seq=L4S_Read16(body+6);
     const uint32_t session=L4S_Read32(body+8);
+#ifdef ENABLE_L4S_OFFLINE
+    if (cmd < L4S_HELLO || cmd > L4S_EPHEMERIS) return 0;
+#else
     if (cmd < L4S_HELLO || cmd > L4S_PASS_INFO) return 0;
+#endif
     s->requests++;
     L4S_Tick(s, now);
     uint8_t result=L4S_APPLIED;
@@ -281,6 +291,9 @@ size_t L4S_Handle(L4S_State *s, const uint8_t *body, size_t length, uint32_t now
     else if (cmd == L4S_OPEN) {
         if (length != 12 || session == 0) result=L4S_BAD_LENGTH;
         else if (s->session) result=s->session == session ? L4S_APPLIED : L4S_BUSY;
+#ifdef ENABLE_L4S_OFFLINE
+        else if (s->offline) result=L4S_BUSY;
+#endif
         else if (s->retired_session == session) result=L4S_BAD_SESSION;
         else if (!s->ops->enter()) result=L4S_BUSY;
         else {
@@ -321,6 +334,9 @@ size_t L4S_Handle(L4S_State *s, const uint8_t *body, size_t length, uint32_t now
         features|=L4S_CAP_DIAGNOSTICS|L4S_CAP_PASS_INFO;
         if(s->ops->apply_settings)features|=L4S_CAP_CW_OPTIONS;
         if(s->ops->macros)features|=L4S_CAP_MACROS|L4S_CAP_FOUR_MACROS;
+#ifdef ENABLE_L4S_OFFLINE
+        if(s->ops->ephemeris)features|=L4S_CAP_EPHEMERIS;
+#endif
         L4S_Write32(p+5,features);
         L4S_Write16(p+9,10); p[11]=L4S_MAX_TEXT; p[12]=10; p[13]=45;
         L4S_Write16(p+14,L4S_TIMEOUT_MS);
@@ -334,6 +350,10 @@ size_t L4S_Handle(L4S_State *s, const uint8_t *body, size_t length, uint32_t now
 #endif
         p[40]=0x0f; p[41]=0x09; /* RX FM/AM/USB/CW; TX FM/CW only. */
         data_size=42;
+#ifdef ENABLE_L4S_OFFLINE
+    } else if(cmd==L4S_EPHEMERIS && s->ops->ephemeris_reply) {
+        data_size=s->ops->ephemeris_reply(out+12);
+#endif
     } else if(cmd==L4S_DIAGNOSTICS && result==L4S_APPLIED) {
         const bool dbm=length==13 && body[12]==2;
         uint8_t *p=out+12;p[0]=dbm?2:1;p[1]=s->stop_reason;p[2]=s->last_rejection;

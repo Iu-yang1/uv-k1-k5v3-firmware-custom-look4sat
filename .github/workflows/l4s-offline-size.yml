@@ -1,0 +1,22 @@
+name: L4S offline integrated build
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Link all offline runtime code with the L4S preset
+        run: |
+          chmod +x compile-firmware.sh
+          ./compile-firmware.sh L4S -DENABLE_L4S_OFFLINE=ON
+      - name: Upload candidate linker map
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: offline-linker-map
+          path: build/L4S/*.map

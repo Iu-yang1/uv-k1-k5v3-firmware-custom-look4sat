@@ -43,3 +43,21 @@ P1: clock and fixed-point interpolation, shared UI state; compare both encoding 
 P2: bank transaction and Android predictor/export, source lifecycle separate from USB session, local PTT with TX HOLD.
 P3: real orbit reference vectors, timing/power-loss and regression validation; UV Studio compatibility.
 Existing USB timeout, TX ownership, CTCSS, CW, correction, and 10 Hz alignment remain unchanged.
+
+## Integrated experimental path
+Build with `./compile-firmware.sh L4S -DENABLE_L4S_OFFLINE=ON`. The normal
+preset remains unchanged pending an actual link-size result.
+Command 0x0713 (feature bit 0x8000) uses the existing USB session and sequence.
+Operations: 0 status; 1 UTC milliseconds u64; 2 begin (transaction u32, used u32,
+expected active generation u32); 3 put (transaction u32, offset u32, 64 B or final
+short chunk); 4 finish (transaction u32); 5 cancel. Reply 18 bytes: version,
+phase, pending, clock-valid, active generation u32, transaction u32,
+next verified offset u32, active pass count u16. Wait for pending=0 and phase=UPLOAD
+before PUT; wait for DONE before CLOSE. No automatic transmission. Explicit local
+MENU in the idle L4S page starts the earliest unexpired pass, after USB CLOSE.
+The radio preserves the commit word until readback, CRC and geometry verification.
+Offline control uses a distinct lifecycle flag; USB loss only aborts a USB session.
+The active data set survives a reboot but its clock anchor does not.
+The candidate allocates 128 KiB previously reserved for future overlay slots;
+current 64 slots remain intact. UV Studio raw full-chip restore compatibility
+still needs verification. No release is implied by this development option.

@@ -60,6 +60,7 @@ typedef struct {
 #define L4S_EPH_COMMITTED 0x54494D43u
 
 bool L4S_EphReadBank(L4S_EphRead, void *, L4S_EphBank *);
+bool L4S_EphReadStaged(L4S_EphRead, void *, L4S_EphBank *);
 bool L4S_EphReadPass(L4S_EphRead, void *, const L4S_EphBank *,
                      uint16_t index, L4S_EphPass *);
 bool L4S_EphAtTime(L4S_EphRead, void *, const L4S_EphPass *,

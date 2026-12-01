@@ -3,6 +3,9 @@
 #include "l4s_protocol.h"
 #include "l4s_rssi.h"
 #include "l4s_io.h"
+#ifdef ENABLE_L4S_OFFLINE
+#include "l4s_eph_store.h"
+#endif
 #include "app/app.h"
 #include "app/chFrScanner.h"
 #include "app/cwapp.h"
@@ -48,6 +51,21 @@ static L4S_Store store;
 static L4S_Macros macros;
 static L4S_UserConfig pending_config;
 static bool local_save_pending,completion_handled;
+#ifdef ENABLE_L4S_OFFLINE
+static L4S_EphStore eph;
+static L4S_EphClock clock_utc;
+static L4S_EphPass offline_pass;
+static uint32_t offline_updated;
+static bool offline_requested;
+static bool eph_read(uint32_t address, void *data, unsigned size)
+{
+    if(PY25Q16_ProfileBusy()) return false;
+    PY25Q16_ReadBuffer(address,data,size);
+    return true;
+}
+static const L4S_EphOps eph_ops={eph_read,PY25Q16_ProfileEraseStart,
+    PY25Q16_ProfileProgramStart,PY25Q16_ProfileBusy};
+#endif
 static bool apply_user_config(const L4S_UserConfig *config);
 static void apply_tone(FREQ_Config_t *target, uint8_t choice);
 static void setup_receive(void);
@@ -65,10 +83,14 @@ static struct {
     int8_t scan;
 } saved;
 
-bool L4S_Active(void) { return state.session != 0; }
+bool L4S_Active(void) { return L4S_TrackingActive(&state); }
 const L4S_State *L4S_GetState(void) { return &state; }
 const L4S_MenuState *L4S_GetMenu(void) { return &menu; }
-bool L4S_BlockPhysicalPtt(void) { return L4S_Active() || release_latch || L4S_StoreBusy(&store) || L4S_MacrosBusy(&macros); }
+bool L4S_BlockPhysicalPtt(void) { return L4S_Active() || release_latch || L4S_StoreBusy(&store) || L4S_MacrosBusy(&macros)
+#ifdef ENABLE_L4S_OFFLINE
+        || L4S_EphStoreBusy(&eph)
+#endif
+        ; }
 const L4S_Store *L4S_GetStore(void) {return &store;}
 const L4S_Macros *L4S_GetMacros(void) {return &macros;}
 void L4S_RecordLinkError(bool crc) {if(crc)state.crc_errors++;else state.length_errors++;}
@@ -159,6 +181,9 @@ static bool enter(void)
 static void leave(void)
 {
     L4S_StoreCancel(&store);L4S_MacrosCancel(&macros);local_save_pending=false;
+#ifdef ENABLE_L4S_OFFLINE
+    L4S_EphStoreCancel(&eph);
+#endif
     memcpy(gEeprom.VfoInfo,saved.vfo,sizeof(saved.vfo));
     gEeprom.TX_VFO=saved.tx_vfo; gEeprom.CROSS_BAND_RX_TX=saved.cross;
     gEeprom.DUAL_WATCH=saved.dual; gEeprom.BATTERY_SAVE=saved.battery_save;
@@ -377,32 +402,145 @@ static uint8_t macro_command(const uint8_t *p,size_t n) {
     return result;
 }
 static size_t macro_reply(const uint8_t *p,size_t n,uint8_t *out){return L4S_MacrosReply(&macros,p,n,out);}
+#ifdef ENABLE_L4S_OFFLINE
+static uint8_t ephemeris_command(const uint8_t *p,size_t n)
+{
+    if(!n)return L4S_BAD_LENGTH;
+    if(p[0]==0)return n==1?L4S_APPLIED:L4S_BAD_LENGTH;
+    if(p[0]==5){L4S_EphStoreCancel(&eph);return L4S_APPLIED;}
+    if(p[0]==1 && n==9) {
+        uint64_t utc=L4S_Read32(p+1)|(uint64_t)L4S_Read32(p+5)<<32;
+        L4S_EphClockSync(&clock_utc,utc,millis());
+        return L4S_APPLIED;
+    }
+    if(state.tx_window_open||state.owner||!can_retune()||menu.open||
+        L4S_StoreBusy(&store)||L4S_MacrosBusy(&macros))return L4S_BUSY;
+    if(p[0]==2 && n==13) {
+        if(!L4S_EphStoreBegin(&eph,L4S_Read32(p+1),L4S_Read32(p+5),L4S_Read32(p+9)))return L4S_BUSY;
+        state.store_busy=true;state.pair_ready=false;return L4S_ACCEPTED;
+    }
+    if(p[0]==3 && n>9 && n<=73)
+        return L4S_EphStorePut(&eph,L4S_Read32(p+1),L4S_Read32(p+5),p+9,n-9,millis())?L4S_ACCEPTED:L4S_BUSY;
+    if(p[0]==4 && n==5)
+        return L4S_EphStoreFinish(&eph,L4S_Read32(p+1))?L4S_ACCEPTED:L4S_BUSY;
+    return L4S_BAD_LENGTH;
+}
+
+static size_t ephemeris_reply(uint8_t *p)
+{
+    p[0]=1;p[1]=eph.phase;p[2]=eph.pending;p[3]=clock_utc.valid;
+    L4S_Write32(p+4,eph.bank.generation);L4S_Write32(p+8,eph.transaction);
+    L4S_Write32(p+12,eph.offset);L4S_Write16(p+16,eph.bank.count);
+    return 18;
+}
+
+static bool offline_start(uint64_t utc)
+{
+    if(!eph.active||utc>eph.bank.valid_until_ms||L4S_EphStoreBusy(&eph))return false;
+    L4S_EphPass candidate,best;
+    bool found=false;
+    for(uint16_t i=0;i<eph.bank.count;i++) {
+        if(!L4S_EphReadPass(L4S_EphStoreRead,&eph,&eph.bank,i,&candidate))return false;
+        if(utc>candidate.start_ms+candidate.duration_ms)continue;
+        if(!found||candidate.start_ms<best.start_ms){best=candidate;found=true;}
+    }
+    if(!found||!enter())return false;
+    uint8_t profile_args[48]={0};
+    memcpy(profile_args,best.profile_key,16);
+    memcpy(profile_args+32,best.name,16);
+    if(select_profile(0,profile_args)!=L4S_APPLIED){leave();return false;}
+    offline_pass=best;
+    state.offline=true;state.mode_ready=true;state.context_valid=false;
+    state.settings.rx_base_hz=best.rx_base_hz;state.settings.tx_base_hz=best.tx_base_hz;
+    state.error=0;state.pair_ready=false;
+    return true;
+}
+
+static void offline_tick(uint64_t utc,uint32_t now)
+{
+    if(!state.offline)return;
+    if(utc>eph.bank.valid_until_ms||utc>offline_pass.start_ms+offline_pass.duration_ms) {
+        L4S_Abort(&state,L4S_CANCELLED);return;
+    }
+    if(utc<offline_pass.start_ms) {
+        state.pass_phase=1;
+        state.pass_seconds=(uint32_t)((offline_pass.start_ms-utc+999)/1000);
+        state.pair_ready=false;return;
+    }
+    if(state.tx_window_open||state.owner||state.store_busy||menu.open||!can_retune())return;
+    if(state.pair_ready&&(uint32_t)(now-offline_updated)<250)return;
+    offline_updated=now;
+    L4S_EphPoint point;
+    if(!L4S_EphAtTime(L4S_EphStoreRead,&eph,&offline_pass,utc,&point)) {
+        L4S_Abort(&state,L4S_CANCELLED);return;
+    }
+    uint32_t rx=state.settings.rx_base_hz,tx=state.settings.tx_base_hz;
+    int32_t dr=point.rx_offset_hz,dt=point.tx_offset_hz;
+    if(offline_pass.encoding==L4S_EPH_VELOCITY) {
+        L4S_EphDoppler(rx,point.velocity_half_mps,false,&dr);
+        L4S_EphDoppler(tx,point.velocity_half_mps,true,&dt);
+    } else if(rx!=offline_pass.rx_base_hz||tx!=offline_pass.tx_base_hz) {
+        state.pair_ready=false;state.error=L4S_STALE;return;
+    }
+    /* A missing saved mode/tone profile permits RX, not an unconfigured uplink. */
+    L4S_Pair pair={.revision=state.applied.revision+1,.tx_enabled=tx&&state.saved_settings_valid};
+    if(!L4S_EphTarget(rx,dr,state.settings.rx_correction_hz,state.step_hz,&pair.rx_hz)||
+       (pair.tx_enabled&&!L4S_EphTarget(tx,dt,state.settings.tx_correction_hz,state.step_hz,&pair.tx_hz))) {
+        state.pair_ready=false;state.error=L4S_RANGE;return;
+    }
+    uint8_t result=L4S_ApplyTrackingPair(&state,pair);
+    if(result!=L4S_APPLIED){state.pair_ready=false;state.error=result;}
+    state.azimuth_tenths=point.azimuth_tenths;state.elevation_tenths=point.elevation_tenths;
+    state.context_valid=true;state.pass_phase=2;
+    state.pass_seconds=(uint32_t)((offline_pass.start_ms+offline_pass.duration_ms-utc)/1000);
+    state.pass_updated=now;
+}
+#endif
 static const L4S_Ops ops={enter,leave,validate_pair,apply_pair,set_mode,tone,ptt_on,stop_tx,
                          cw_start,tx_state,cw_active,cw_failed,cw_progress,can_retune,select_profile,store_command,store_reply,
-                         apply_user_config,macro_command,macro_reply};
+                         apply_user_config,macro_command,macro_reply
+#ifdef ENABLE_L4S_OFFLINE
+                         ,ephemeris_command,ephemeris_reply
+#endif
+};
 
 void L4S_ControlTick(void)
 {
-    if (!initialized) { L4S_Init(&state,&ops);L4S_StoreInit(&store,&store_ops);L4S_MacrosInit(&macros,&store_ops);initialized=true; }
+    if (!initialized) { L4S_Init(&state,&ops);L4S_StoreInit(&store,&store_ops);L4S_MacrosInit(&macros,&store_ops);
+#ifdef ENABLE_L4S_OFFLINE
+        L4S_EphStoreInit(&eph,&eph_ops);
+#endif
+        initialized=true; }
     if (requested_page) {
         const uint8_t page = requested_page;
         requested_page = 0;
-        if (!state.session && !tx_state() && !gCW_PlaybackActive && !gCW_Recording) {
+        if (!L4S_Active() && !tx_state() && !gCW_PlaybackActive && !gCW_Recording) {
             if (page == 1) GUI_SelectNextDisplay(DISPLAY_L4S);
             else if (page == 2) CPO_Enter();
         }
     }
     /* Expire the session before a flash commit or a newly pressed local PTT. */
-    if(usb_lost) {state.usb_losses++;L4S_Abort(&state,L4S_CANCELLED);usb_lost=false;}
+    if(usb_lost) {state.usb_losses++;if(state.session)L4S_Abort(&state,L4S_CANCELLED);usb_lost=false;}
     L4S_Tick(&state,millis());
     L4S_StoreTick(&store,millis());
     L4S_MacrosTick(&macros,millis(),state.session);
     const uint32_t sample_time=millis();
+#ifdef ENABLE_L4S_OFFLINE
+    L4S_EphStoreTick(&eph,sample_time);
+    uint64_t utc;
+    if(L4S_EphClockRead(&clock_utc,sample_time,&utc)) {
+        if(offline_requested && gKeyReading0==KEY_INVALID && gKeyReading1==KEY_INVALID) {
+            offline_requested=false;
+            if(!L4S_Active()&&!offline_start(utc)){state.error=L4S_NOT_READY;gUpdateDisplay=true;}
+        }
+        offline_tick(utc,sample_time);
+    }
+#endif
     if (L4S_RssiDue(&state,sample_time,state.tx_window_open || tx_state()!=L4S_TX_OFF)) {
         L4S_UpdateRssi(&state,sample_time,BK4819_GetRSSI(),RADIO_GetRssiCorrection(),gEEPROM_RSSI_CALIB[gRxVfo->Band]);
     }
     if(store.phase==L4S_STORE_DONE && !completion_handled && !GPIO_IsPttPressed() && can_retune()) {
-        if(state.session) {
+        if(L4S_Active()) {
             L4S_UserConfig current;bool found;
             if(local_save_pending){current=pending_config;found=true;}
             else {
@@ -429,8 +567,11 @@ void L4S_ControlTick(void)
         menu.error=store.error;local_save_pending=false;gUpdateDisplay=true;
     }
     state.store_busy=L4S_StoreBusy(&store) || L4S_MacrosBusy(&macros) || (store.phase==L4S_STORE_DONE && !completion_handled);
+#ifdef ENABLE_L4S_OFFLINE
+    state.store_busy |= L4S_EphStoreBusy(&eph);
+#endif
     if (release_latch && !GPIO_IsPttPressed()) release_latch=false;
-    if (state.session) {
+    if (L4S_Active()) {
         const bool timed_out = state.tx_window_open && (uint32_t)(millis()-state.tx_started) >=
             ((uint32_t)gEeprom.TX_TIMEOUT_TIMER+1)*5000u;
         if (timed_out) {
@@ -447,13 +588,26 @@ void L4S_ControlTick(void)
         }
     } else ptt_down=ptt_raw=GPIO_IsPttPressed();
     L4S_Tick(&state,millis());
-    if (state.session && (uint32_t)(millis()-last_display_ms)>=250u) {
+    if (L4S_Active() && (uint32_t)(millis()-last_display_ms)>=250u) {
         last_display_ms=millis(); gUpdateDisplay=true; gUpdateStatus=true;
     }
 }
 
 bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
 {
+#ifdef ENABLE_L4S_OFFLINE
+    if(L4S_EphStoreBusy(&eph)) {
+        if(pressed&&!held&&key==KEY_EXIT)L4S_EphStoreCancel(&eph);
+        return true;
+    }
+    if(!L4S_Active() && gScreenToDisplay==DISPLAY_L4S && key==KEY_MENU) {
+        if(!pressed) {
+            if(clock_utc.valid)offline_requested=true;
+            else {state.error=L4S_NOT_READY;gUpdateDisplay=true;}
+        }
+        return true;
+    }
+#endif
     if(L4S_Active()&&L4S_MacrosBusy(&macros)){
         if(pressed&&!held&&key==KEY_MENU)L4S_MacrosConfirm(&macros);
         if(pressed&&!held&&key==KEY_EXIT){L4S_MacrosCancel(&macros);key_release_latch=true;}
@@ -540,7 +694,12 @@ void L4S_ProcessKeys(KEY_Code_t key, bool pressed, bool held)
 bool L4S_HandleUart(uint32_t port, const uint8_t *body, size_t size)
 {
     uint16_t cmd=size>=2 ? L4S_Read16(body) : 0;
+#ifdef ENABLE_L4S_OFFLINE
+    if (cmd<L4S_HELLO || cmd>L4S_EPHEMERIS) {
+        if(L4S_EphStoreBusy(&eph)||state.offline)return true;
+#else
     if (cmd<L4S_HELLO || cmd>L4S_PASS_INFO) {
+#endif
         if(L4S_StoreBusy(&store))return true;
         if (L4S_Active()) {
             if(port!=UART_PORT_VCP)return true;

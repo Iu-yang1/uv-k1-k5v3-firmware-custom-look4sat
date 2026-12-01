@@ -48,5 +48,38 @@ void UI_PrintStringSmallNormal(const char *text,uint8_t start,uint8_t end,uint8_
         }
     }
 }
+void UI_PrintStringSmallBold(const char *text,uint8_t start,uint8_t end,uint8_t row)
+{ UI_PrintStringSmallNormal(text,start,end,row); }
+void UI_DisplayFrequency(const char *text,uint8_t x,uint8_t row,bool center)
+{
+    (void)center;
+    size_t len=strlen(text);
+    unsigned px=x;
+    if(row>=6){overflow++;return;}
+    if(lines[row][0])strncat(lines[row]," ",sizeof(lines[row])-strlen(lines[row])-1);
+    strncat(lines[row],text,sizeof(lines[row])-strlen(lines[row])-1);
+    for(unsigned i=0;i<len;i++){
+        unsigned w=text[i]=='.'?3u:13u;
+        if(px+w>128){overflow++;return;}
+        if(text[i]=='.'){for(unsigned k=0;k<3;k++)framebuffer[row+1][px+k]=0x60;}
+        else if(text[i]>='0'&&text[i]<='9')
+            FONT_DrawBigDigit(FONT_BIG_DIGITS_DEFAULT,text[i]-'0',framebuffer[row]+px,framebuffer[row+1]+px);
+        px+=w;
+    }
+}
+/* Firmware line callback is passed the shared frame; the host substitutes it. */
+uint8_t gFrameBuffer[7][128];
+void UI_DrawLineBuffer(uint8_t (*buffer)[128],int16_t x1,int16_t y1,int16_t x2,int16_t y2,bool black)
+{
+    (void)buffer;
+    int dx=x2>x1?x2-x1:x1-x2, sx=x1<x2?1:-1;
+    int dy=y2>y1?y1-y2:y2-y1, sy=y1<y2?1:-1,err=dx+dy;
+    for(;;){
+        if(x1<0||x1>=128||y1<0||y1>=56){overflow++;return;}
+        if(black)framebuffer[y1/8][x1]|=1u<<(y1%8);
+        if(x1==x2&&y1==y2)break;
+        int e2=2*err;if(e2>=dy){err+=dy;x1+=sx;}if(e2<=dx){err+=dx;y1+=sy;}
+    }
+}
 EXPORT unsigned Host_Render(uint8_t *out) { UI_DisplayL4s(); memcpy(out,framebuffer,sizeof(framebuffer)); return overflow; }
 EXPORT const char *Host_DisplayText(unsigned row) { return row<7 ? lines[row] : ""; }

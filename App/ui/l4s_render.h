@@ -12,6 +12,9 @@ typedef struct {
     void (*small)(const char *,uint8_t,uint8_t,uint8_t);
     void (*large)(const char *,uint8_t,uint8_t,uint8_t,uint8_t);
     void (*blit)(void);
+    void (*frequency)(const char *,uint8_t,uint8_t,bool);
+    void (*bold)(const char *,uint8_t,uint8_t,uint8_t);
+    void (*line)(int16_t,int16_t,int16_t,int16_t);
     int (*format)(char *,size_t,const char *,...);
     uint16_t (*tone_value)(uint8_t);
     void (*format_tone)(uint16_t,char *,unsigned);

@@ -133,3 +133,5 @@ EXPORT bool Host_MenuKey(unsigned key) {
 EXPORT void Host_MenuDraft(L4S_UserConfig *config) {*config=menu.draft;}
 EXPORT void Host_ArmNext(uint8_t choice) { state.settings.arm_tone=choice;state.arm_next=true; }
 EXPORT size_t Host_Encode(const uint8_t *body,size_t n,uint8_t *out) { return L4S_EncodeFrame(body,n,out); }
+
+EXPORT void Host_TrackingView(unsigned page) { state.tracking_view=page%3; }

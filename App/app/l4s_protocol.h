@@ -87,6 +87,8 @@ typedef struct {
     int16_t rssi_dbm;
     uint32_t rssi_sampled_at;
     bool local_macro;
+    uint8_t tracking_view; /* 0 live, 1 polar, 2 details */
+    bool local_tracking; /* cached ephemeris provider, not a USB session */
 } L4S_State;
 
 void L4S_Init(L4S_State *s, const L4S_Ops *ops);

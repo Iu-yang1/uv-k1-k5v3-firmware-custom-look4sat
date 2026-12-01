@@ -5,6 +5,11 @@
 #include "driver/st7565.h"
 #include "external/printf/printf.h"
 #include "ui/helper.h"
+
+static void render_line(int16_t x1,int16_t y1,int16_t x2,int16_t y2)
+{
+    UI_DrawLineBuffer(gFrameBuffer,x1,y1,x2,y2,true);
+}
 #ifdef ENABLE_L4S_RENDER_BANKS
 #include "fw_code.h"
 extern const FW_CodeImage l4s_render_images[L4S_RENDER_COUNT];
@@ -15,6 +20,7 @@ extern const FW_CodeImage l4s_render_images[L4S_RENDER_COUNT];
 static const L4S_RenderOps render_ops = {
     .clear=UI_DisplayClear, .small=UI_PrintStringSmallNormal,
     .large=UI_PrintString, .blit=ST7565_BlitFullScreen,
+    .frequency=UI_DisplayFrequency,.bold=UI_PrintStringSmallBold,.line=render_line,
     .format=snprintf_,
     .tone_value=L4S_CtcssValue, .format_tone=L4S_FormatTone
 };

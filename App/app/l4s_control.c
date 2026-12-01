@@ -150,7 +150,7 @@ static bool enter(void)
     prefer_usb_receive_for_saved_cw(&profile);
     state.saved_settings=profile;memset(state.saved_key,0,16);memset(state.context_key,0,16);
     if(state.saved_settings_valid) memcpy(state.saved_key,L4S_GetProfileKey(),16);
-    state.user_modified=false;
+    state.user_modified=false;state.tracking_view=0;
     state.profile_selected=false;state.step_hz=100;
     apply_user_config(&profile); state.settings=profile;
     state.rx_mode=gRxVfo->Modulation;
@@ -513,6 +513,10 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
             uint8_t text[L4S_MACRO_TEXT];uint8_t n=L4S_MacrosRead(&macros,key-KEY_1,text);
             state.error=n?L4S_LocalCw(&state,text,n,millis()):L4S_NOT_READY;
             if(state.error==L4S_ACCEPTED)state.error=0;
+            gUpdateDisplay=true;return true;
+        }
+        if(pressed && !held && key==KEY_5){
+            state.tracking_view=(state.tracking_view+1u)%3u;
             gUpdateDisplay=true;return true;
         }
         uint8_t shortcut=L4S_ShortcutMenuIndex(key);

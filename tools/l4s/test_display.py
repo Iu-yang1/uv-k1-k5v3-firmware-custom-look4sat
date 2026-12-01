@@ -30,9 +30,9 @@ class DisplayTest(unittest.TestCase):
         self.send(MODE,b'\0\0\0')
         self.pair()
         lines=self.render()
-        self.assertEqual('RX 435.10001',lines[2])
-        self.assertEqual('TX 145.90000',lines[4])
-        self.assertIn('FM',lines[0])
+        self.assertEqual('RX 435.100',lines[1]);self.assertIn('01',lines[2])
+        self.assertEqual('TX 145.900',lines[3]);self.assertIn('00',lines[4])
+        self.assertIn('FM',lines[2])
         self.assertIn('MENU',lines[6])
 
     def test_voice_tx_hold_rejects_retune_and_keeps_displayed_pair(self):
@@ -40,7 +40,7 @@ class DisplayTest(unittest.TestCase):
         self.send(PTT,b'\1'+struct.pack('<I',1))
         self.assertEqual(4,self.pair(rx=435110000,revision=2)[5])
         lines=self.render()
-        self.assertEqual('RX 435.10001',lines[2])
+        self.assertEqual('RX 435.100',lines[1]);self.assertIn('01',lines[2])
         self.assertIn('HOLD',lines[6])
         self.send(STOP)
         self.assertNotIn('HOLD',self.render()[6])
@@ -55,8 +55,8 @@ class DisplayTest(unittest.TestCase):
     def test_receive_only_and_largest_rx_frequency_fit_screen(self):
         self.pair(rx=1300000000,tx=0,enabled=0)
         lines=self.render()
-        self.assertEqual('RX 1300.00000',lines[2])
-        self.assertEqual('TX DISABLED',lines[4])
+        self.assertEqual('RX 1300.00000',lines[1])
+        self.assertEqual('TX RX ONLY',lines[3])
 
     def test_physical_ptt_has_its_own_source_label(self):
         self.send(MODE,b'\0\0\0');self.pair()
@@ -67,8 +67,8 @@ class DisplayTest(unittest.TestCase):
         self.pair()
         self.send(CONTEXT,struct.pack('<Hh16s',1370,-340,b'DOSAAF-85'))
         lines=self.render()
-        self.assertEqual('DOSAAF-85 FM',lines[0])
-        self.assertEqual('A137 E-34 ---dBm',lines[1])
+        self.assertEqual('DOSAAF-85 EXT',lines[0])
+        self.assertEqual('A137 E-34 ---dBm',lines[5])
         self.send(CONTEXT,struct.pack('<Hh16s',3599,900,b'ABCDEFGHIJKLMNOP'))
         self.render()  # Longest name / angular extrema remain inside the LCD.
 
@@ -83,16 +83,24 @@ class DisplayTest(unittest.TestCase):
     def test_invalid_context_does_not_replace_valid_display(self):
         self.send(CONTEXT,struct.pack('<Hh16s',1000,200,b'ISS'))
         self.assertEqual(5,self.send(CONTEXT,struct.pack('<Hh16s',3600,200,b'BAD'))[5])
-        self.assertEqual('ISS FM',self.render()[0])
+        self.assertEqual('ISS EXT',self.render()[0])
 
     def test_mode_and_ctcss_remain_visible_before_transmission(self):
         self.send(MODE,b'\0\0\0');self.pair()
         self.send(TONE,struct.pack('<H',670))
-        self.assertIn('FM',self.render()[0])
+        self.assertIn('FM',self.render()[2])
         self.assertIn('T67.0',self.render()[6])
         self.send(MODE,b'\3\3\0')
-        self.assertIn('CW',self.render()[0])
+        self.assertIn('CW',self.render()[4])
         self.assertIn('Toff Roff',self.render()[6])
+
+    def test_polar_and_details_fit(self):
+        self.send(MODE,b'\0\0\0');self.pair()
+        self.fw.lib.Host_TrackingView(1)
+        for az,el in [(0,0),(3599,900),(1800,-900),(900,450)]:
+            self.send(CONTEXT,struct.pack('<Hh16s',az,el,b'ISS'))
+            self.render()
+        self.fw.lib.Host_TrackingView(2);self.render()
 
     def test_menu_pages_are_bounded_and_have_power_mode_tone_cw_entries(self):
         self.lib=self.fw.lib

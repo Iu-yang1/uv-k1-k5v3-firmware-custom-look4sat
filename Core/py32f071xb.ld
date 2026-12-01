@@ -87,8 +87,8 @@ SECTIONS
   .text :
   {
     . = ALIGN(4);
-    *(.text)           /* .text sections (code) */
-    *(.text*)          /* .text* sections (code) */
+    *(.text.l4s_resident)
+    *(EXCLUDE_FILE (*l4s_ephemeris.c.obj *l4s_eph_store.c.obj *l4s_offline_ui.c.obj) .text .text.*)
     *(.glue_7)         /* glue arm to thumb code */
     *(.glue_7t)        /* glue thumb to arm code */
     *(.eh_frame)
@@ -104,8 +104,7 @@ SECTIONS
   .rodata :
   {
     . = ALIGN(4);
-    *(.rodata)         /* .rodata sections (constants, strings, etc.) */
-    *(.rodata*)        /* .rodata* sections (constants, strings, etc.) */
+    *(EXCLUDE_FILE (*l4s_ephemeris.c.obj *l4s_eph_store.c.obj *l4s_offline_ui.c.obj) .rodata .rodata.*)
     . = ALIGN(4);
   } >FLASH
 
@@ -125,7 +124,8 @@ SECTIONS
     __fw_assets_start = .;
     *(.fw_assets)
     *(.fw_assets.*)
-    __fw_assets_end = .;
+    . = ALIGN(4);
+    __fw_static_assets_end = .;
   } >FW_ASSETS
 
   .ARM.extab   : { *(.ARM.extab* .gnu.linkonce.armextab.*) } >FLASH
@@ -211,6 +211,19 @@ SECTIONS
       __mb_ramfunc_end = .;
     }
 
+    /* Runtime modules are loaded from the matching firmware asset pack, not
+       the nominal LMAs assigned by OVERLAY. objcopy strips both sections. */
+    .l4s_eph_code
+    {
+      *l4s_ephemeris.c.obj(.text .text.* .rodata .rodata.*)
+      *l4s_eph_store.c.obj(.text .text.* .rodata .rodata.*)
+      . = ALIGN(4);
+    }
+    .l4s_ui_code
+    {
+      *l4s_offline_ui.c.obj(.text .text.* .rodata .rodata.*)
+      . = ALIGN(4);
+    }
     .mb_workspace
     {
       . = ALIGN(4);
@@ -222,6 +235,14 @@ SECTIONS
     }
   } >RAM
 
+  __l4s_eph_asset = __fw_static_assets_end;
+  __l4s_eph_size = SIZEOF(.l4s_eph_code);
+  __l4s_ui_asset = __l4s_eph_asset + __l4s_eph_size;
+  __l4s_ui_size = SIZEOF(.l4s_ui_code);
+  __fw_assets_end = __l4s_ui_asset + __l4s_ui_size;
+  ASSERT(__fw_assets_end <= ORIGIN(FW_ASSETS) + LENGTH(FW_ASSETS), "firmware assets with L4S modules overflow")
+  ASSERT(__l4s_eph_size <= __mb_workspace_size && __l4s_ui_size <= __mb_workspace_size,
+         "L4S module exceeds shared overlay workspace")
   __mb_ramfunc_load_start = LOADADDR(.mb_ramfunc);
   __mb_ramfunc_size = SIZEOF(.mb_ramfunc);
   __mb_workspace_size = SIZEOF(.mb_workspace);

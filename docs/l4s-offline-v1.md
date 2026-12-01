@@ -63,3 +63,13 @@ current 64 slots remain intact. UV Studio raw full-chip restore compatibility
 still needs verification. No release is implied by this development option.
 
 The inactive bank must be blank or have L4E1 ownership. Erase all 16 sectors, header last. Host NOR tests exercise staged commit, interrupted erase/upload, readback corruption, cancellation and foreign data.
+
+## Space optimization experiment
+The L4S ephemeris and display modules are linked at the existing 4 KiB overlay VMA.
+Their sections are stripped from the internal image and appended to the matching FWA1 asset payload.
+The loader reloads the selected module immediately before its bounded main-loop call,
+with a validated asset pack, no active modal overlay, and NOR WIP clear. The modules
+must not call ordinary cached flash writes or each other. Resident clock, busy/cancel,
+RF ownership, PTT and watchdog functions do not depend on the overlay. Linker assertions
+cover both module sizes and total asset payload size. The first integrated build overflowed
+by 3980 B; the second by 3684 B. This change requires a new actual ARM link and pack validation.

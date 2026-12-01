@@ -32,6 +32,7 @@ void L4S_EphStoreInit(L4S_EphStore *s, const L4S_EphOps *ops)
     }
 }
 
+__attribute__((section(".text.l4s_resident")))
 bool L4S_EphStoreBusy(const L4S_EphStore *s)
 {
     return s->pending || (s->phase >= EPH_ERASE && s->phase <= EPH_COMMIT);
@@ -99,6 +100,7 @@ bool L4S_EphStoreFinish(L4S_EphStore *s, uint32_t transaction)
     return true;
 }
 
+__attribute__((section(".text.l4s_resident")))
 void L4S_EphStoreCancel(L4S_EphStore *s)
 {
     if (L4S_EphStoreBusy(s) && s->phase != EPH_COMMIT) s->cancel = true;

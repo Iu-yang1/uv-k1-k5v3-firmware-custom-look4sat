@@ -2,11 +2,13 @@
 #include "l4s_ephemeris.h"
 #include <limits.h>
 
+__attribute__((section(".text.l4s_resident")))
 void L4S_EphClockSync(L4S_EphClock *clock, uint64_t utc_ms, uint32_t tick)
 {
     *clock = (L4S_EphClock){utc_ms, tick, true};
 }
 
+__attribute__((section(".text.l4s_resident")))
 bool L4S_EphClockRead(L4S_EphClock *clock, uint32_t tick, uint64_t *utc_ms)
 {
     if (!clock->valid) return false;

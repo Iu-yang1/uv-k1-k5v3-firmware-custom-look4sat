@@ -5,6 +5,7 @@
 #include "l4s_io.h"
 #ifdef ENABLE_L4S_OFFLINE
 #include "l4s_eph_store.h"
+#include "l4s_code_loader.h"
 #endif
 #include "app/app.h"
 #include "app/chFrScanner.h"
@@ -56,7 +57,7 @@ static L4S_EphStore eph;
 static L4S_EphClock clock_utc;
 static L4S_EphPass offline_pass;
 static uint32_t offline_updated;
-static bool offline_requested;
+static bool offline_requested,eph_initialized;
 static bool eph_read(uint32_t address, void *data, unsigned size)
 {
     if(PY25Q16_ProfileBusy()) return false;
@@ -414,6 +415,7 @@ static size_t macro_reply(const uint8_t *p,size_t n,uint8_t *out){return L4S_Mac
 #ifdef ENABLE_L4S_OFFLINE
 static uint8_t ephemeris_command(const uint8_t *p,size_t n)
 {
+    if(!eph_initialized)return L4S_NOT_READY;
     if(!n)return L4S_BAD_LENGTH;
     if(p[0]==0)return n==1?L4S_APPLIED:L4S_BAD_LENGTH;
     if(p[0]==5 && n==5 && L4S_Read32(p+1)==eph.transaction){L4S_EphStoreCancel(&eph);return L4S_APPLIED;}
@@ -424,6 +426,7 @@ static uint8_t ephemeris_command(const uint8_t *p,size_t n)
     }
     if(state.tx_window_open||state.owner||!can_retune()||menu.open||
         L4S_StoreBusy(&store)||L4S_MacrosBusy(&macros))return L4S_BUSY;
+    if(!L4S_LoadCode(false))return L4S_BUSY;
     if(p[0]==2 && n==13) {
         if(!L4S_EphStoreBegin(&eph,L4S_Read32(p+1),L4S_Read32(p+5),L4S_Read32(p+9)))return L4S_BUSY;
         state.store_busy=true;state.pair_ready=false;return L4S_ACCEPTED;
@@ -446,6 +449,7 @@ static size_t ephemeris_reply(uint8_t *p)
 static bool offline_start(uint64_t utc)
 {
     if(!eph.active||utc>eph.bank.valid_until_ms||L4S_EphStoreBusy(&eph)||PY25Q16_ProfileBusy())return false;
+    if(!L4S_LoadCode(false))return false;
     L4S_EphPass candidate,best;
     bool found=false;
     for(uint16_t i=0;i<eph.bank.count;i++) {
@@ -479,6 +483,7 @@ static void offline_tick(uint64_t utc,uint32_t now)
     }
     if(state.tx_window_open||state.owner||state.store_busy||menu.open||!can_retune())return;
     if(state.pair_ready&&(uint32_t)(now-offline_updated)<250)return;
+    if(!L4S_LoadCode(false)){state.pair_ready=false;return;}
     offline_updated=now;
     L4S_EphPoint point;
     if(!L4S_EphAtTime(L4S_EphStoreRead,&eph,&offline_pass,utc,&point)) {
@@ -517,9 +522,6 @@ static const L4S_Ops ops={enter,leave,validate_pair,apply_pair,set_mode,tone,ptt
 void L4S_ControlTick(void)
 {
     if (!initialized) { L4S_Init(&state,&ops);L4S_StoreInit(&store,&store_ops);L4S_MacrosInit(&macros,&store_ops);
-#ifdef ENABLE_L4S_OFFLINE
-        L4S_EphStoreInit(&eph,&eph_ops);
-#endif
         initialized=true; }
     if (requested_page) {
         const uint8_t page = requested_page;
@@ -536,7 +538,16 @@ void L4S_ControlTick(void)
     L4S_MacrosTick(&macros,millis(),state.session);
     const uint32_t sample_time=millis();
 #ifdef ENABLE_L4S_OFFLINE
-    L4S_EphStoreTick(&eph,sample_time);
+    if(!eph_initialized && L4S_LoadCode(false)) {
+        L4S_EphStoreInit(&eph,&eph_ops);
+        eph_initialized=true;
+    }
+    if(eph_initialized && L4S_EphStoreBusy(&eph)) {
+        if(PY25Q16_ProfileBusy()) {
+            if(eph.pending && (uint32_t)(sample_time-eph.started)>3000u)eph.phase=EPH_FAILED;
+        } else if(L4S_LoadCode(false))L4S_EphStoreTick(&eph,sample_time);
+        else {eph.phase=EPH_FAILED;eph.pending=false;}
+    }
     state.store_busy=L4S_StoreBusy(&store)||L4S_MacrosBusy(&macros)||L4S_EphStoreBusy(&eph);
     uint64_t utc;
     if(L4S_EphClockRead(&clock_utc,sample_time,&utc)) {

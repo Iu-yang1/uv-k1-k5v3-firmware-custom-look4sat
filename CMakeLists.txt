@@ -140,6 +140,10 @@ if(ENABLE_L4S_CONTROL)
     # increase call/return overhead on a near-full 118 KiB image.
     target_compile_options(${EXE_NAME} PRIVATE -Oz)
     target_link_options(${EXE_NAME} PRIVATE -Oz -flto-partition=one)
+    if(ENABLE_L4S_OFFLINE)
+        set_source_files_properties(App/app/l4s_ephemeris.c App/app/l4s_eph_store.c App/ui/l4s_offline_ui.c
+            PROPERTIES COMPILE_OPTIONS "-fno-lto;-Oz")
+    endif()
 endif()
 
 if(ENABLE_LTO AND ENABLE_FEAT_F4HWN_MULTIBOOT_OVERLAY)
@@ -200,7 +204,7 @@ if(ENABLE_FEAT_F4HWN_FW_ASSETS)
     add_custom_command(
         TARGET ${EXE_NAME}
         POST_BUILD
-        COMMAND ${CMAKE_OBJCOPY} -O binary -R .fw_assets ${EXE_NAME}.elf ${EXE_NAME}.image.bin
+        COMMAND ${CMAKE_OBJCOPY} -O binary -R .fw_assets -R .l4s_eph_code -R .l4s_ui_code ${EXE_NAME}.elf ${EXE_NAME}.image.bin
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/cmake/pack_fw_assets.py"
                 --elf ${EXE_NAME}.elf
                 --image ${EXE_NAME}.image.bin
@@ -233,7 +237,7 @@ endif()
 add_custom_command(
     TARGET ${EXE_NAME}
     POST_BUILD
-    COMMAND ${CMAKE_OBJCOPY} -O ihex -R .fw_assets ${EXE_NAME}.elf ${EXE_NAME}.hex
+    COMMAND ${CMAKE_OBJCOPY} -O ihex -R .fw_assets -R .l4s_eph_code -R .l4s_ui_code ${EXE_NAME}.elf ${EXE_NAME}.hex
     COMMENT "Generating .hex file"
 )
 

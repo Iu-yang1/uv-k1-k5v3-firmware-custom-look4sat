@@ -87,6 +87,11 @@ def main() -> int:
 
     sections = read_sections(args.elf.read_bytes())
     payload = sections.get(".fw_assets", b"")
+    for name in (".l4s_eph_code", ".l4s_ui_code"):
+        module = sections.get(name, b"")
+        if len(module) > 4096 or len(module) % 4:
+            raise ValueError(f"Invalid L4S overlay section {name}: {len(module)} bytes")
+        payload += module
     if not payload:
         raise ValueError("the ELF has no .fw_assets payload")
     if PACK_HEADER_SIZE + len(payload) > ZONE_SIZE:

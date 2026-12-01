@@ -18,6 +18,8 @@ typedef struct {
     int (*format)(char *,size_t,const char *,...);
     uint16_t (*tone_value)(uint8_t);
     void (*format_tone)(uint16_t,char *,unsigned);
+    void (*smallest)(const char *,uint8_t,uint8_t,bool,bool);
+    void (*inverse)(const char *,uint8_t,uint8_t,bool,bool,uint8_t);
 } L4S_RenderOps;
 typedef struct {
     const L4S_State *state;

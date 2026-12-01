@@ -22,7 +22,8 @@ static const L4S_RenderOps render_ops = {
     .large=UI_PrintString, .blit=ST7565_BlitFullScreen,
     .frequency=UI_DisplayFrequency,.bold=UI_PrintStringSmallBold,.line=render_line,
     .format=snprintf_,
-    .tone_value=L4S_CtcssValue, .format_tone=L4S_FormatTone
+    .tone_value=L4S_CtcssValue, .format_tone=L4S_FormatTone,
+    .smallest=GUI_DisplaySmallest,.inverse=GUI_DisplaySmallestInverse
 };
 
 void UI_DisplayL4s(void)

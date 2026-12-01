@@ -597,10 +597,6 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
             if(state.error==L4S_ACCEPTED)state.error=0;
             gUpdateDisplay=true;return true;
         }
-        if(pressed && !held && key==KEY_5){
-            state.tracking_view=(state.tracking_view+1u)%3u;
-            gUpdateDisplay=true;return true;
-        }
         uint8_t shortcut=L4S_ShortcutMenuIndex(key);
         if(pressed&&!held&&shortcut!=255&&state.mode_ready){
             menu=(L4S_MenuState){.draft=state.settings,.open=true,.arm_next=state.arm_next,.step_hz=state.step_hz,
@@ -614,7 +610,10 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
             state.menu_open=true;gUpdateDisplay=true;return true;
         }
     }
-    return L4S_FilterKey(&state,key,pressed,&key_release_latch);
+    uint8_t previous=state.tracking_view;
+    bool handled=L4S_FilterKey(&state,key,pressed,&key_release_latch);
+    if(previous!=state.tracking_view)gUpdateDisplay=true;
+    return handled;
 }
 
 bool L4S_RequestPage(uint8_t page)

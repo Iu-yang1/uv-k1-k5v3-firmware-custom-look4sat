@@ -1,4 +1,4 @@
-"""F4HWN 6.2 storage and overlay packaging compatibility checks."""
+"""F4HWN upstream storage and overlay packaging compatibility checks."""
 import re
 import struct
 import unittest
@@ -27,21 +27,31 @@ class PortLayoutTest(unittest.TestCase):
         self.assertEqual(0x40, define('App/apps/app_overlay.h', 'APP_CAP_SERIAL'))
         self.assertEqual(0x80, define('App/apps/app_overlay.h', 'APP_CAP_L4S'))
         api=(ROOT/'App/apps/app_api.h').read_text(encoding='utf-8')
-        self.assertIn('offsetof(app_api_t, l4s_request_page) == 396u',api)
-        self.assertIn('sizeof(app_api_t) == 400u',api)
+        for field, offset in (('mr',396), ('legacy_l4s_request_page',396), ('tx_power',400), ('gps_position',404), ('l4s_request_page',408)):
+            self.assertIn(f'offsetof(app_api_t, {field}) == {offset}u',api)
+        self.assertIn('sizeof(app_api_t) == 412u',api)
         loader=(ROOT/'App/apps/app_overlay.c').read_text(encoding='utf-8')
         self.assertIn('h->api_min == 3u && (h->required_caps & APP_CAP_SERIAL)',loader)
         self.assertIn('memcmp(h->name, "Look4Sat", 9)',loader)
         self.assertIn('memcmp(h->name, "CWPractice", 11)',loader)
+        self.assertIn('#define APP_TABLE_SIZE 400u',loader)
+        self.assertIn('.legacy_l4s_request_page = L4S_RequestPage',loader)
+        self.assertIn('h.api_min == 4u',loader)
+        self.assertIn('&app_api_legacy_l4s',loader)
 
-    def test_optional_services_cannot_admit_incompatible_api3_modules(self):
+    def test_optional_services_are_compiled_only_for_full_profiles(self):
         presets=json.loads((ROOT/'CMakePresets.json').read_text(encoding='utf-8'))
         options=next(p['cacheVariables'] for p in presets['configurePresets'] if p['name']=='L4S')
         self.assertFalse(options['ENABLE_OVERLAY_RX_AUDIO'])
         self.assertFalse(options['ENABLE_OVERLAY_HANDOFF'])
         self.assertFalse(options['ENABLE_FEAT_F4HWN_OVERLAY_INFO'])
         loader=(ROOT/'App/apps/app_overlay.c').read_text(encoding='utf-8')
-        self.assertIn('if (h->api_min >= 3u && !(h->required_caps & APP_CAP_L4S)) return APP_ERR_CAP;',loader)
+        prefix=(ROOT/'App/apps/app_api_prefix.inc').read_text(encoding='utf-8')
+        self.assertIn('.af_capture_open     = app_af_capture_open',prefix)
+        self.assertIn('.handoff             = app_handoff',prefix)
+        self.assertIn('#ifdef ENABLE_OVERLAY_RX_AUDIO',prefix)
+        self.assertIn('#ifdef ENABLE_OVERLAY_HANDOFF',prefix)
+        self.assertIn('h->api_min >= 3u && !(h->required_caps & APP_CAP_L4S)',loader)
         cmake=(ROOT/'CMakeLists.txt').read_text(encoding='utf-8')
         self.assertIn('option(ENABLE_OVERLAY_RX_AUDIO "Resident overlay RX audio capture" ON)',cmake)
         self.assertIn('option(ENABLE_OVERLAY_HANDOFF "Resident overlay application hand-off" ON)',cmake)
@@ -75,8 +85,15 @@ class PortLayoutTest(unittest.TestCase):
     def test_deliverable_image_including_ram_stub_fits_the_multiboot_slot(self):
         presets=json.loads((ROOT/'CMakePresets.json').read_text(encoding='utf-8'))
         target=next(p['cacheVariables']['TARGET'] for p in presets['configurePresets'] if p['name']=='L4S')
-        binary = ROOT / 'build/L4S' / (target + '.bin')
-        elf = binary.with_suffix('.elf')
+        binary = ROOT / 'build/L4S' / (target + '.image.bin')
+        elf = binary.with_name(target + '.elf')
+        assets = binary.with_name(target + '.assets.bin')
+        package = binary.with_name(target + '.bin')
+        self.assertTrue(assets.is_file())
+        self.assertGreater(assets.stat().st_size, 0)
+        self.assertLessEqual(assets.stat().st_size, 16 * 1024)
+        self.assertTrue(package.is_file())
+        self.assertGreater(package.stat().st_size, binary.stat().st_size)
         self.assertTrue(elf.is_file(), 'successful current link is required')
         self.assertGreaterEqual(binary.stat().st_mtime_ns, elf.stat().st_mtime_ns)
         self.assertTrue(binary.is_file())
@@ -106,12 +123,17 @@ class PortLayoutTest(unittest.TestCase):
             self.assertLessEqual(start + 4096, 0x18000)
 
     def test_custom_modules_require_fork_api_without_changing_slot_geometry(self):
-        self.assertEqual(48, define("App/apps/app_overlay.h", "APP_SLOT_COUNT"))
+        path = "App/apps/app_overlay.h"
+        self.assertEqual(64, define(path, "APP_SLOT_COUNT"))
+        self.assertEqual(0x102000, define(path, "APP_REGION_BASE"))
+        self.assertEqual(0x2000, define(path, "APP_SLOT_STRIDE"))
+        self.assertEqual(0x1000, define(path, "APP_CODE_OFFSET"))
+        self.assertLessEqual(define(path, "APP_REGION_BASE") + 64 * define(path, "APP_SLOT_STRIDE"), 0x1DE000)
         for name in ("Look4Sat", "CWPractice"):
             data = (ROOT / "build/Apps" / (name + ".app")).read_bytes()
             header = struct.unpack("<4sHBBIIHH16s16sIIHH", data[:64])
             self.assertEqual(b"FAP1", header[0])
-            self.assertEqual((1, 4), header[2:4])
+            self.assertEqual((1, 5), header[2:4])
             self.assertEqual(0x20000280, header[10])
             self.assertEqual(0x80, header[11])
             self.assertTrue(0 < header[4] <= 4096)

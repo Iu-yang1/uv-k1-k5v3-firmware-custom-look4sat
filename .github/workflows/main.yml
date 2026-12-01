@@ -23,10 +23,23 @@ jobs:
     - name: Build firmware and overlays
       run: |
         chmod +x compile-firmware.sh compile-app.sh
-        for preset in Fusion Transfer FieldOps Labs L4S; do
+        for preset in Custom Fusion Service Transfer FieldOps Labs Max L4S; do
           ./compile-firmware.sh "$preset"
         done
         ./compile-app.sh All
+
+    - name: Verify firmware packaging and overlay ABI
+      run: |
+        cd tools/l4s
+        python3 -m unittest -v test_port_layout
+
+    - name: Upload linker maps (including failed links)
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: firmware-linker-maps
+        path: build/*/*.map
+        if-no-files-found: warn
 
     - name: Upload artifacts
       uses: actions/upload-artifact@v4

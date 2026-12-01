@@ -33,6 +33,7 @@
 #include "driver/st7565.h"
 #include "external/printf/printf.h"
 #include "functions.h"
+#include "fw_assets.h"
 #include "helper/battery.h"
 #include "misc.h"
 #include "radio.h"
@@ -58,16 +59,16 @@ static void convertTime(uint8_t *line, uint8_t type)
     uint8_t s = t - (m * 60); // Replace modulo with subtraction for efficiency
 
     char str[6];
-    sprintf(str, "%02u:%02u", m, s);
+    snprintf(str, sizeof(str), "%02u:%02u", m, s);
     UI_PrintStringSmallBufferNormal(str, line);
 }
 #endif
 #endif
 
 #if defined(ENABLE_FEAT_F4HWN_FOXHUNT) || defined(ENABLE_FEAT_F4HWN_BEACON) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
-void UI_DrawStatusBattery(uint8_t *line, char *str)
+void UI_DrawStatusBattery(uint8_t *line, char *str, size_t size)
 #else
-static __attribute__((always_inline)) inline void UI_DrawStatusBattery(uint8_t *line, char *str)
+static __attribute__((always_inline)) inline void UI_DrawStatusBattery(uint8_t *line, char *str, size_t size)
 #endif
 {
     unsigned int x = LCD_WIDTH - sizeof(BITMAP_BatteryLevel1);
@@ -76,9 +77,9 @@ static __attribute__((always_inline)) inline void UI_DrawStatusBattery(uint8_t *
 
     if (gSetting_battery_text == 1) {
         const uint16_t voltage = MIN(gBatteryVoltageAverage, 999);
-        sprintf(str, "%u.%02u", voltage / 100, voltage % 100);
+        snprintf(str, size, "%u.%02u", voltage / 100, voltage % 100);
     } else if (gSetting_battery_text == 2) {
-        sprintf(str, "%02u%%", BATTERY_VoltsToPercent(gBatteryVoltageAverage));
+        snprintf(str, size, "%02u%%", BATTERY_VoltsToPercent(gBatteryVoltageAverage));
     } else {
         return;
     }
@@ -134,7 +135,7 @@ void UI_DisplayStatus()
 #ifdef ENABLE_NOAA
         // NOAA indicator
         if (!(gScanStateDir != SCAN_OFF || SCANNER_IsScanning()) && gIsNoaaMode) { // NOASS SCAN indicator
-            memcpy(line + x, BITMAP_NOAA, sizeof(BITMAP_NOAA));
+            FW_ASSETS_COPY(line + x, BITMAP_NOAA);
         }
         else
 #endif
@@ -143,10 +144,10 @@ void UI_DisplayStatus()
             const uint8_t bank = MB_GetActiveBank();
 
             if (bank < MB_BANK_COUNT) {
-                memcpy(line + x, gFontConfigBank[0], sizeof(gFontConfigBank[0]));
+                FW_ASSETS_COPY(line + x, gFontConfigBank[0]);
                 if (bank == 0u) {
-                    memcpy(line + x + sizeof(gFontConfigBank[0]),
-                           gFontConfigBank[1], sizeof(gFontConfigBank[0]));
+                    FW_ASSETS_COPY(line + x + sizeof(gFontConfigBank[0]),
+                                   gFontConfigBank[1]);
                 } else {
                     str[0] = (char)('0' + bank);
                     str[1] = '\0';
@@ -157,7 +158,7 @@ void UI_DisplayStatus()
 #else
         // Power Save indicator
         if (gCurrentFunction == FUNCTION_POWER_SAVE) {
-            memcpy(line + x, gFontPowerSave, sizeof(gFontPowerSave));
+            FW_ASSETS_COPY(line + x, gFontPowerSave);
         }
 #endif
     }
@@ -183,12 +184,12 @@ void UI_DisplayStatus()
 
                 if (gEeprom.SCAN_LIST_DEFAULT == SCAN_LIST_MODE_MIX)
                 {
-                    strcpy(str, "MIX");
+                    memcpy(str, "MIX", sizeof("MIX"));
                     end = 14;
                 }
                 else if(gEeprom.SCAN_LIST_DEFAULT == SCAN_LIST_MODE_ALL)
                 {
-                    strcpy(str, "ALL");
+                    memcpy(str, "ALL", sizeof("ALL"));
                     end = 14;
                 }
                 else
@@ -197,16 +198,20 @@ void UI_DisplayStatus()
 
                     // Check if name is valid
                     if (!IsEmptyName(name, sizeof(gListName[0]))) {
-                        sprintf(str, "%.3s", name);
+                        snprintf(str, sizeof(str), "%.3s", name);
                         end = 14;
                     } else {
-                        sprintf(str, "%02d", gEeprom.SCAN_LIST_DEFAULT);
+                        snprintf(str, sizeof(str), "%02d", gEeprom.SCAN_LIST_DEFAULT);
                         end = 10;
                     }
                 }
 
                 if (gEeprom.SCAN_LIST_ENABLED) {
-                    strcat(str, "+");
+                    const size_t used = strlen(str);
+                    if (used + 1u < sizeof(str)) {
+                        str[used] = '+';
+                        str[used + 1u] = '\0';
+                    }
                     end += 4;
                 }
 
@@ -224,7 +229,7 @@ void UI_DisplayStatus()
 #endif
             }
             else {  // frequency mode
-                memcpy(line + x + 1, gFontS, sizeof(gFontS));
+                FW_ASSETS_COPY(line + x + 1, gFontS);
                 //UI_PrintStringSmallBufferNormal("S", line + x + 1);
             }
             x1 = x + 10;
@@ -237,7 +242,7 @@ void UI_DisplayStatus()
         // Only for debug
         // Only for debug
 
-        sprintf(str, "%d", gDebug);
+        snprintf(str, sizeof(str), "%d", gDebug);
         UI_PrintStringSmallBufferNormal(str, line + x + 1);
         x += 16;
     #else
@@ -273,9 +278,9 @@ void UI_DisplayStatus()
                             if (gEeprom.DUAL_WATCH == DUAL_WATCH_FULL)
                                 font = gFontFWR;
 #endif
-                            memcpy(modeLine + sOff, font[0], sizeof(font[0]));
-                            memcpy(modeLine + sOff + sizeof(font[0]),
-                                   font[xb ? 1u : 2u], sizeof(font[0]));
+                            FW_ASSETS_COPY(modeLine + sOff, font[0]);
+                            FW_ASSETS_COPY(modeLine + sOff + sizeof(font[0]),
+                                           font[xb ? 1u : 2u]);
                         } else {
                             src = gFontHold;
                             sOff = 1u;
@@ -288,7 +293,7 @@ void UI_DisplayStatus()
                 }
 
                 if (src != NULL)
-                    memcpy(modeLine + sOff, src, sSize);
+                    FW_ASSETS_Read(src, modeLine + sOff, sSize);
             }
         }
         x += 17u;
@@ -312,7 +317,7 @@ void UI_DisplayStatus()
     #else
     if (gEeprom.VOX_SWITCH) {
     #endif
-        memcpy(line + x, gFontVox, sizeof(gFontVox));
+        FW_ASSETS_COPY(line + x, gFontVox);
         x1 = x + sizeof(gFontVox) + 1u;
     }
     #endif
@@ -330,7 +335,7 @@ void UI_DisplayStatus()
                         ? (const void *)gFontPttOnePush
                         : (const void *)gFontPttClassic;
 
-        memcpy(line + x, src, sizeof(gFontPttClassic));
+        FW_ASSETS_Read(src, line + x, sizeof(gFontPttClassic));
         x1 = x + sizeof(gFontPttClassic) + 1u;
     }
     x += sizeof(gFontPttClassic) + 5u;
@@ -380,23 +385,25 @@ void UI_DisplayStatus()
 
     // Perform the memcpy if a source was selected
     if (src) {
-        memcpy(line + x + 1, src, size);
+        FW_ASSETS_Read(src, line + x + 1, size);
     }
 
-    UI_DrawStatusBattery(line, str);
+    UI_DrawStatusBattery(line, str, sizeof(str));
 
 #ifdef ENABLE_FEAT_F4HWN_MENU_CAT
     if (gScreenToDisplay == DISPLAY_MENU) {
         // "MENU" at category level, otherwise the uppercased category name.
-        const char *source = gMenuLevel == MENU_LEVEL_CAT
-                           ? "MENU"
-                           : CategoryNames[gMenuCategory];
-        char text[9];   // longest label ("Channels") + NUL
+        char text[sizeof(CategoryNames[0])];   // longest label ("Channels") + NUL
         uint8_t n = 0;
 
-        // & 0xDF uppercases letters and keeps the NUL (labels are letters only).
-        while ((text[n] = (char)(source[n] & 0xDFu)) != '\0')
-            n++;
+        if (gMenuLevel == MENU_LEVEL_CAT)
+            memcpy(text, "MENU", sizeof("MENU"));
+        else
+            FW_ASSETS_STRCPY(text, CategoryNames, gMenuCategory);
+
+        // & 0xDF uppercases letters (labels are letters only).
+        for (; text[n] != '\0'; n++)
+            text[n] = (char)(text[n] & 0xDFu);
 
         // Clear through the last pixel of the three-letter receiver-mode bitmap.
         memset(line, 0, 36u);

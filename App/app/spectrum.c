@@ -27,6 +27,7 @@
 
 #include "driver/backlight.h"
 #include "frequencies.h"
+#include "fw_assets.h"
 #include "ui/helper.h"
 #include "ui/main.h"
 
@@ -345,10 +346,13 @@ static void GUI_DisplaySmallest(const char *pString, uint8_t x, uint8_t y,
 
     while ((c = *p++) && c != '\0')
     {
+        uint8_t glyph[3];
+
         c -= 0x20;
+        FW_ASSETS_Read(gFont3x5[c], glyph, sizeof(glyph));
         for (int i = 0; i < 3; ++i)
         {
-            pixels = gFont3x5[c][i];
+            pixels = glyph[i];
             for (int j = 0; j < 6; ++j)
             {
                 if (pixels & 1)
@@ -1548,21 +1552,21 @@ static void DrawStatus()
         char trigStr[6];
 
         if (IsRssiHistoryInvalid(scanInfo.rssi))
-            sprintf(curStr, "--");
+            snprintf(curStr, sizeof(curStr), "--");
         else
-            sprintf(curStr, "%d", Rssi2DBm(scanInfo.rssi));
+            snprintf(curStr, sizeof(curStr), "%d", Rssi2DBm(scanInfo.rssi));
 
         if (monitorMode || settings.rssiTriggerLevel == RSSI_MAX_VALUE)
-            sprintf(trigStr, "--");
+            snprintf(trigStr, sizeof(trigStr), "--");
         else
-            sprintf(trigStr, "%d", Rssi2DBm(settings.rssiTriggerLevel));
+            snprintf(trigStr, sizeof(trigStr), "%d", Rssi2DBm(settings.rssiTriggerLevel));
 
-        sprintf(String, "M %s/%s", curStr, trigStr);
+        snprintf(String, sizeof(String), "M %s/%s", curStr, trigStr);
     }
     else
     {
         // In AUTO, keep mode/profile display only (no current/trigger pair).
-        sprintf(String, "A:%s %c", autoSensitivityLabel[autoSensitivity],
+        snprintf(String, sizeof(String), "A:%s %c", autoSensitivityLabel[autoSensitivity],
                 scanForward ? '>' : '<');
     }
     
@@ -1635,21 +1639,21 @@ static void ShowChannelName(uint32_t f)
 }
 #endif
 
-static void FormatFrequency(uint32_t freq, char *buffer) {
-    sprintf(buffer, "%u.%05u", freq / 100000, freq % 100000);
+static void FormatFrequency(uint32_t freq, char *buffer, size_t size) {
+    snprintf(buffer, size, "%u.%05u", freq / 100000, freq % 100000);
 }
 
 static void DrawF(uint32_t f)
 {
     f = NormalizeScanFrequency(f);
-    FormatFrequency(f, String);
+    FormatFrequency(f, String, sizeof(String));
     // Align frequency with channel name in status bar (both at x=43).
     // Left-aligned (End == Start = 43) so it does not collide with BW at x=108.
     UI_PrintStringSmallNormal(String, 43, 43, 0);
 
-    sprintf(String, "%3s", gModulationStr[settings.modulationType]);
+    snprintf(String, sizeof(String), "%3s", gModulationStr[settings.modulationType]);
     GUI_DisplaySmallest(String, 116, 1, false, true);
-    sprintf(String, "%4sk", bwOptions[settings.listenBw]);
+    snprintf(String, sizeof(String), "%4sk", bwOptions[settings.listenBw]);
     GUI_DisplaySmallest(String, 108, 7, false, true);
 
 #ifdef ENABLE_FEAT_F4HWN_SPECTRUM
@@ -1663,26 +1667,26 @@ static void DrawNums()
     if (currentState == SPECTRUM)
     {
 #ifdef ENABLE_SCAN_RANGES
-        sprintf(String, "%ux", gScanRangeStart ? GetStepsCountDisplay() : GetStepsCount());
+        snprintf(String, sizeof(String), "%ux", gScanRangeStart ? GetStepsCountDisplay() : GetStepsCount());
 #else
-        sprintf(String, "%ux", GetStepsCount());
+        snprintf(String, sizeof(String), "%ux", GetStepsCount());
 #endif
         GUI_DisplaySmallest(String, 0, 1, false, true);
-        sprintf(String, "%u.%02uk", GetScanStep() / 100, GetScanStep() % 100);
+        snprintf(String, sizeof(String), "%u.%02uk", GetScanStep() / 100, GetScanStep() % 100);
         GUI_DisplaySmallest(String, 0, 7, false, true);
 
     }
 
     if (IsCenterMode())
     {
-        sprintf(String, "%u.%05u \x7F%u.%02uk", currentFreq / 100000,
+        snprintf(String, sizeof(String), "%u.%05u \x7F%u.%02uk", currentFreq / 100000,
                 currentFreq % 100000, settings.frequencyChangeStep / 100,
                 settings.frequencyChangeStep % 100);
         GUI_DisplaySmallest(String, 36, 49, false, true);
     }
     else
     {
-        FormatFrequency(GetFStart(), String);
+        FormatFrequency(GetFStart(), String, sizeof(String));
         GUI_DisplaySmallest(String, 0, 49, false, true);
 
 #ifdef ENABLE_SCAN_RANGES
@@ -1691,17 +1695,17 @@ static void DrawNums()
             // Scan-range mode: UP/DOWN are blocked, frequencyChangeStep is unused.
             // Show the visible bandwidth instead, which is meaningful here.
             uint32_t bw = gScanRangeStop - gScanRangeStart;
-            sprintf(String, "%u.%02uk", bw / 100, bw % 100);
+            snprintf(String, sizeof(String), "%u.%02uk", bw / 100, bw % 100);
         }
         else
 #endif
         {
-            sprintf(String, "\x7F%u.%02uk", settings.frequencyChangeStep / 100,
+            snprintf(String, sizeof(String), "\x7F%u.%02uk", settings.frequencyChangeStep / 100,
                     settings.frequencyChangeStep % 100);
         }
         GUI_DisplaySmallest(String, 48, 49, false, true);
 
-        FormatFrequency(GetFEnd(), String);
+        FormatFrequency(GetFEnd(), String, sizeof(String));
         GUI_DisplaySmallest(String, 93, 49, false, true);
     }
 }
@@ -1725,7 +1729,7 @@ static bool SpectrumColumnAtOrAboveY(const uint8_t *topY, uint8_t x, uint8_t y)
 
 static uint8_t GetScanStepTextWidth()
 {
-    return (sprintf(NULL, "%u", GetScanStep() / 100) + 4) * 4; // "%u.%02uk", 4 px advance per char
+    return (snprintf(NULL, 0, "%u", GetScanStep() / 100) + 4) * 4; // "%u.%02uk", 4 px advance per char
 }
 
 static uint8_t GetBwTextWidth()
@@ -2031,9 +2035,9 @@ static void RenderStill()
 
     int dbm = Rssi2DBm(rssiSmoothed);
     uint8_t s = DBm2S(dbm);
-    sprintf(String, "S: %u", s);
+    snprintf(String, sizeof(String), "S: %u", s);
     GUI_DisplaySmallest(String, 4, 25, false, true);
-    sprintf(String, "%d dBm", dbm);
+    snprintf(String, sizeof(String), "%d dBm", dbm);
     GUI_DisplaySmallest(String, 28, 25, false, true);
 
     if (!monitorMode)
@@ -2063,33 +2067,15 @@ static void RenderStill()
                 gFrameBuffer[row + 1][j + offset] = 0xFF;
             }
         }
-        sprintf(String, "%s", registerSpecs[idx].name);
+        snprintf(String, sizeof(String), "%s", registerSpecs[idx].name);
         GUI_DisplaySmallest(String, offset + 2, row * 8 + 2, false,
                             menuState != idx);
 
 #ifdef ENABLE_FEAT_F4HWN_SPECTRUM
-        sprintf(String, "%ddB", regOptions[idx].options[GetRegMenuValue(idx)]);
+        snprintf(String, sizeof(String), "%ddB", regOptions[idx].options[GetRegMenuValue(idx)]);
 
-        /*
-        if(idx == 1)
-        {
-            sprintf(String, "%ddB", LNAsOptions[GetRegMenuValue(idx)]);
-        }
-        else if(idx == 2)
-        {
-            sprintf(String, "%ddB", LNAOptions[GetRegMenuValue(idx)]);
-        }
-        else if(idx == 3)
-        {
-            sprintf(String, "%ddB", VGAOptions[GetRegMenuValue(idx)]);
-        }
-        else if(idx == 4)
-        {
-            sprintf(String, "%skHz", BPFOptions[(GetRegMenuValue(idx) / 0x2aaa)]);
-        }
-        */
 #else
-        sprintf(String, "%u", GetRegMenuValue(idx));
+        snprintf(String, sizeof(String), "%u", GetRegMenuValue(idx));
 #endif
         GUI_DisplaySmallest(String, offset + 2, (row + 1) * 8 + 1, false,
                             menuState != idx);

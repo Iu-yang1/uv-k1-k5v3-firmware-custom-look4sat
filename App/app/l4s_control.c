@@ -30,8 +30,8 @@
 #include "ui/ui.h"
 #include <string.h>
 
-_Static_assert(MODULATION_FM==L4S_FM && MODULATION_AM==L4S_AM &&
-    MODULATION_USB==L4S_USB && MODULATION_CW==L4S_CW_MODE,
+_Static_assert((int)MODULATION_FM==(int)L4S_FM && (int)MODULATION_AM==(int)L4S_AM &&
+    (int)MODULATION_USB==(int)L4S_USB && (int)MODULATION_CW==(int)L4S_CW_MODE,
     "L4S and radio modulation IDs must agree");
 static L4S_State state;
 static bool initialized, release_latch;

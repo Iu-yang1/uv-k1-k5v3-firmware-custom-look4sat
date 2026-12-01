@@ -20,6 +20,7 @@
 #include "driver/py25q16.h"
 #include "driver/st7565.h"
 #include "external/printf/printf.h"
+#include "fw_assets.h"
 #include "helper/battery.h"
 #include "misc.h"
 #include "settings.h"
@@ -1293,12 +1294,12 @@ void RXTX_LOG_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
     }
 }
 
-static void RXTX_LOG_FormatFrequency(uint32_t frequency, char *buffer)
+static void RXTX_LOG_FormatFrequency(uint32_t frequency, char *buffer, size_t size)
 {
-    sprintf(buffer, "%u.%05u", frequency / 100000u, frequency % 100000u);
+    snprintf(buffer, size, "%u.%05u", frequency / 100000u, frequency % 100000u);
 }
 
-static void RXTX_LOG_FormatTitle(const RXTX_LogEntry_t *entry, char *buffer)
+static void RXTX_LOG_FormatTitle(const RXTX_LogEntry_t *entry, char *buffer, size_t size)
 {
     buffer[0] = 0;
 
@@ -1306,22 +1307,22 @@ static void RXTX_LOG_FormatTitle(const RXTX_LogEntry_t *entry, char *buffer)
         RXTX_LOG_FetchChannelName(buffer, entry->channel, entry->flags);
 
     if (buffer[0] == 0)
-        RXTX_LOG_FormatFrequency(entry->frequency, buffer);
+        RXTX_LOG_FormatFrequency(entry->frequency, buffer, size);
 }
 
-static void RXTX_LOG_FormatSMeter(uint8_t sMeter, char *buffer)
+static void RXTX_LOG_FormatSMeter(uint8_t sMeter, char *buffer, size_t size)
 {
     if (sMeter > 9)
-        sprintf(buffer, "S9+%02u", sMeter - 9u);
+        snprintf(buffer, size, "S9+%02u", sMeter - 9u);
     else
-        sprintf(buffer, "S%u", sMeter);
+        snprintf(buffer, size, "S%u", sMeter);
 }
 
 static void RXTX_LOG_DrawIndexBadge(uint16_t indexFromNewest, uint8_t line)
 {
     char label[4];
 
-    sprintf(label, "%03u", indexFromNewest + 1u);
+    snprintf(label, sizeof(label), "%03u", indexFromNewest + 1u);
     GUI_DisplaySmallestInverse(label, 2, line, false, true, 14);
 }
 
@@ -1397,7 +1398,7 @@ void UI_DisplayRxTxLog(void)
 
         const bool isTx = RXTX_LOG_IsTx(&entry);
 
-        RXTX_LOG_FormatTitle(&entry, title);
+        RXTX_LOG_FormatTitle(&entry, title, sizeof(title));
         RXTX_LOG_DrawIndexBadge((uint16_t)(gNextTrafficSequence - 1u - entry.trafficSeq), row);
 
         if (isTx)
@@ -1409,14 +1410,14 @@ void UI_DisplayRxTxLog(void)
 
         if (gLogDetailMode == RXTX_LOG_DETAIL_SMETER) {
             if (isTx)
-                strcpy(detail, gSubMenu_TXP[MIN(entry.sMeter, ARRAY_SIZE(gSubMenu_TXP) - 1u)]);
+                FW_ASSETS_STRCPY(detail, gSubMenu_TXP, MIN(entry.sMeter, ARRAY_SIZE(gSubMenu_TXP) - 1u));
             else
-                RXTX_LOG_FormatSMeter(entry.sMeter, detail);
+                RXTX_LOG_FormatSMeter(entry.sMeter, detail, sizeof(detail));
         } else if (gLogDetailMode == RXTX_LOG_DETAIL_BATT) {
             const uint16_t volt = RXTX_LOG_BATT_OFFSET + entry.battVolt;
-            sprintf(detail, "%u.%02u", volt / 100u, volt % 100u);
+            snprintf(detail, sizeof(detail), "%u.%02u", volt / 100u, volt % 100u);
         } else {
-            sprintf(detail, "%02u:%02u", entry.durationSeconds / 60u, entry.durationSeconds % 60u);
+            snprintf(detail, sizeof(detail), "%02u:%02u", entry.durationSeconds / 60u, entry.durationSeconds % 60u);
         }
         // Draw the fixed-width badge first, then punch the text out of it
         // centered: text length varies (Sn vs S9+XX vs MM:SS), the badge

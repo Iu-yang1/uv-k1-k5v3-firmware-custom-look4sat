@@ -46,7 +46,18 @@ def patch(root):
         "    if (await appDiscoverSlotCount() !== appActiveSlotCount) "
         "throw new Error('App capacity changed; refresh inventory before installing');\n"
         "    const ts = dev.timestamp;\n\n    log(t('appErasing', appSlotLabel(slot)), 'info');")
+    source = replace_once(source,
+        "    runningBuildId: fwPackage.toHex(data.subarray(36, 36 + fwPackage.BUILD_ID_SIZE))",
+        "    capacity: (data.length >= 53 ? data[52] : 16) * 1024,\n"
+        "    runningBuildId: fwPackage.toHex(data.subarray(36, 36 + fwPackage.BUILD_ID_SIZE))")
+    source = replace_once(source,
+        "  log(t('fwAssetsWriting'), 'info');",
+        "  if (pack.length > info.capacity) throw new Error('Firmware asset capacity exceeded; upgrade running firmware first');\n"
+        "  log(t('fwAssetsWriting'), 'info');")
     path.write_text(source, encoding="utf-8")
+    package = root / "js" / "firmware-package.js"
+    package.write_text(replace_once(package.read_text(encoding="utf-8"),
+        "const ZONE_SIZE = 0x4000;", "const ZONE_SIZE = 0x5000;"), encoding="utf-8")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

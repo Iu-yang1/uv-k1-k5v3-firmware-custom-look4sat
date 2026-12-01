@@ -7,7 +7,7 @@ from pathlib import Path
 
 FLASH_LIMIT = 118 * 1024
 RAM_LIMIT = 16 * 1024
-ASSET_LIMIT = 16 * 1024
+ASSET_LIMIT = 20 * 1024
 BASELINE = {"flash": 120192, "ram": 12216, "assets": 8554}
 TARGET_FREE = {"flash": 8192, "ram": 5120}
 

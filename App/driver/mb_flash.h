@@ -140,10 +140,16 @@ uint8_t MB_SlotWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32_
  */
 #define MB_ASSET_REGION_BASE    0x001CA000u     /* 5 zones, just below Sonic 4K     */
 #define MB_ASSET_SLOT_SIZE      0x00004000u     /* 16 KiB: pack header + payload    */
+/* Logical continuation in the last full sector of each firmware slot. */
+#define MB_ASSET_TAIL_OFFSET    0x0001F000u
+#define MB_ASSET_TAIL_SIZE      0x00001000u
+#define MB_ASSET_CAPACITY       0x00005000u
 #define MB_ASSET_HEADER_SIZE    32u             /* sizeof(fw_assets_header_t)       */
 
 uint8_t MB_AssetValidate(uint8_t slot, const uint8_t *build_id, uint32_t payload_size,
                          void *out_header);
+/* Offset must be within the logical pack; n is contiguous span. */
+uint32_t MB_AssetAddress(uint8_t slot,uint32_t offset,uint32_t *n);
 uint8_t MB_AssetErase(uint8_t slot);
 uint8_t MB_AssetWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32_t len);
 #endif

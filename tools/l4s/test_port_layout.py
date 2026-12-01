@@ -94,7 +94,7 @@ class PortLayoutTest(unittest.TestCase):
         package = binary.with_name(target + '.bin')
         self.assertTrue(assets.is_file())
         self.assertGreater(assets.stat().st_size, 0)
-        self.assertLessEqual(assets.stat().st_size, 16 * 1024)
+        self.assertLessEqual(assets.stat().st_size, 20 * 1024)
         self.assertTrue(package.is_file())
         self.assertGreater(package.stat().st_size, binary.stat().st_size)
         self.assertTrue(elf.is_file(), 'successful current link is required')
@@ -124,6 +124,19 @@ class PortLayoutTest(unittest.TestCase):
         for start in starts:
             self.assertGreaterEqual(start, 0x12000)
             self.assertLessEqual(start + 4096, 0x18000)
+
+    def test_asset_tail_geometry(self):
+        p="App/driver/mb_flash.h"
+        stride=define(p,"MB_SLOT_STRIDE")
+        tail=define(p,"MB_ASSET_TAIL_OFFSET")
+        size=define(p,"MB_ASSET_TAIL_SIZE")
+        image=define(p,"MB_SLOT_IMG_OFFSET")+define(p,"MB_INT_APP_SIZE")
+        self.assertLessEqual((image+4095)&~4095,tail)
+        self.assertEqual(stride,tail+size)
+        self.assertEqual(define(p,"MB_ASSET_CAPACITY"),define(p,"MB_ASSET_SLOT_SIZE")+size)
+        for slot in range(5):
+            base=define(p,"MB_SLOT0_EXT_BASE")+slot*stride
+            self.assertLessEqual(base+tail+size,0x0c0000)
 
     def test_extended_slot_count_preserves_original_addresses_and_asset_boundary(self):
         path = "App/apps/app_overlay.h"

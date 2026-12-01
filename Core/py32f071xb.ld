@@ -69,7 +69,7 @@ FLASH (rx)      : ORIGIN = 0x08002800, LENGTH = 118K
    not exist on the MCU. The section is stripped from the .bin/.hex images and
    shipped as an asset pack instead (see App/fw_assets.h). 16 KiB zone minus
    the 32-byte pack header. */
-FW_ASSETS (r)   : ORIGIN = 0x90000000, LENGTH = 16K - 32
+FW_ASSETS (r)   : ORIGIN = 0x90000000, LENGTH = 20K - 32
 }
 
 /* Define output sections */

@@ -30,7 +30,7 @@ extern const uint8_t __fw_build_id[];
 #define FW_BUILD_ID_DESC_OFFSET 16u
 
 static bool     gAssetsValid;
-static uint32_t gAssetsDelta;   /* external-flash address minus link address */
+static uint8_t gAssetsSlot;
 
 const uint8_t *FW_ASSETS_BuildId(void)
 {
@@ -49,8 +49,7 @@ void FW_ASSETS_Init(uint8_t slot)
     if (MB_AssetValidate(slot, FW_ASSETS_BuildId(), FW_ASSETS_PayloadSize(), NULL) != MB_OK)
         return;
 
-    gAssetsDelta = MB_ASSET_REGION_BASE + (uint32_t)slot * MB_ASSET_SLOT_SIZE +
-                   MB_ASSET_HEADER_SIZE - (uint32_t)__fw_assets_start;
+    gAssetsSlot=slot;
     gAssetsValid = true;
 }
 
@@ -74,7 +73,15 @@ void FW_ASSETS_Read(const void *src, void *dst, uint32_t len)
 
     /* The Safe variant waits for a pending erase/program (RX/TX log, settings)
      * to finish: a read issued while the chip is busy returns garbage. */
-    PY25Q16_ReadBufferSafe((uint32_t)src + gAssetsDelta, dst, len);
+    uint32_t offset=(uint32_t)((uintptr_t)src-(uintptr_t)__fw_assets_start)+MB_ASSET_HEADER_SIZE;
+    uint8_t *out=dst;
+    while(len){
+        uint32_t n;
+        const uint32_t addr=MB_AssetAddress(gAssetsSlot,offset,&n);
+        if(n>len)n=len;
+        PY25Q16_ReadBufferSafe(addr,out,n);
+        offset+=n;out+=n;len-=n;
+    }
 }
 
 void FW_ASSETS_ReadStr(char *dst, const char *src, uint32_t size)

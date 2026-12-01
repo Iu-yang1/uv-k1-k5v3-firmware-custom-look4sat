@@ -1154,15 +1154,17 @@ static void UART_HandleCommand(uint32_t Port)
                 uint8_t  Loaded;     // the running firmware draws with its assets
                 uint8_t  Hdr[sizeof(fw_assets_header_t)];
                 uint8_t  BuildId[FW_ASSETS_BUILD_ID_LEN];   // of the running firmware
+                uint8_t CapacityKiB; // append-only capability
             } Reply;
             Reply.Header.ID   = 0x0751;
-            Reply.Header.Size = 4 + sizeof(fw_assets_header_t) + FW_ASSETS_BUILD_ID_LEN;
+            Reply.Header.Size = 5 + sizeof(fw_assets_header_t) + FW_ASSETS_BUILD_ID_LEN;
             Reply.Slot        = slot;
             Reply.Status      = status;
             Reply.RunningSlot = running;
             Reply.Loaded      = FW_ASSETS_IsValid();
             memcpy(Reply.Hdr, &hdr, sizeof(hdr));
             memcpy(Reply.BuildId, FW_ASSETS_BuildId(), FW_ASSETS_BUILD_ID_LEN);
+            Reply.CapacityKiB=MB_ASSET_CAPACITY/1024u;
             SendReply(Port, &Reply, sizeof(Reply));
             break;
         }

@@ -1,0 +1,17 @@
+# L4S memory architecture V2 — implementation ledger
+
+Baseline: cc6a7166; L4S image 120192/120832 B, SRAM link budget 12216/16384 B, resource pack 8554/16384 B.
+
+Acceptance goals (not yet achieved): at least 8192 B resident flash free, 5120 B linked SRAM free, 100 slots, backward-compatible 4–8 KiB overlays. Track targets in the CI ELF report, not by weakening features or changing the bootloader.
+
+Implemented in this change:
+- P0: ELF32 section and symbol audit (CI artifact), legacy ABI table built on demand only during synchronous legacy entry. Existing API-5 table and binary slot format preserved. Extra legacy call frame is 412 B plus call overhead; verify stack watermark on target.
+- P1: a 384-byte transaction union shared by L4S Store and Macro, replacing 704 bytes of buffers with a union and two pointers. Expected net static saving on ARM32: 312 B, verify link delta. Existing dispatcher mutual exclusion and local-key path are retained. Host tests use explicit workspace parameters.
+
+Remaining:
+- P0: cold strings and menu dispatch optimization based on symbol report; measure each delta with ARM build.
+- P1: 100 slots needs coordinated FlashMap, launcher numbering, host UV Studio and protocol discovery. Do not reclaim the 36-slot reserve before host compatibility is verified.
+- P2: extract non-real-time L4S UI/management from resident code, retain all active CAT/PTT/timing logic. Establish explicit UI state/service API and test legacy/native behavior.
+- P2/P3: design extended overlay format with contiguous extents, a preserved V1 header/slot map and explicit loader capability negotiation. 8 KiB must not alias live globals, SPI cache or the stack; measure stack high-water under USB IRQ, CW and overlay entry. Multi-segment code needs validated relocation/link addresses and immutable call gates, not arbitrary jumps into SPI NOR. Do not claim 8 KiB runtime support before those tests.
+
+No physical erase map or bootloader changes in this commit. No runtime stack high-water or hardware tests performed.

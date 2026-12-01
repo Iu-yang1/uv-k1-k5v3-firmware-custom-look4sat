@@ -1476,16 +1476,23 @@ static const app_api_t app_api = {
 
 #ifdef ENABLE_L4S_CONTROL
 /* Level-4 fork launchers were released before upstream level 4 existed.
- * The capability flag identifies their distinct ABI. Keep the table in
- * read-only flash, not on the small overlay stack. */
-#define APP_TABLE_LEVEL 4u
-#define APP_TABLE_SIZE 400u
-static const app_api_t app_api_legacy_l4s = {
-#include "app_api_prefix.inc"
-    .legacy_l4s_request_page = L4S_RequestPage,
-};
-#undef APP_TABLE_LEVEL
-#undef APP_TABLE_SIZE
+ * The capability flag identifies their distinct ABI. Only legacy launches
+ * incur the temporary compatibility frame. */
+/* Copy the common API prefix only for an old fork app. Keeping the
+ * compatibility table in a separate call frame avoids permanent SRAM use
+ * and avoids retaining a second 412-byte initializer in internal flash.
+ * Its lifetime covers the entire synchronous entry call. */
+static __attribute__((noinline)) void app_call_legacy_l4s(app_entry_t entry)
+{
+    app_api_t legacy = app_api;
+    legacy.api_level = 4u;
+    legacy.api_size = 400u;
+    legacy.legacy_l4s_request_page = L4S_RequestPage;
+    legacy.tx_power = NULL;
+    legacy.gps_position = NULL;
+    legacy.l4s_request_page = NULL;
+    entry(&legacy);
+}
 #endif
 
 
@@ -1655,8 +1662,10 @@ static uint8_t app_launch(uint8_t slot)
 #endif
     overlay_running = true;
 #ifdef ENABLE_L4S_CONTROL
-    entry((h.api_min == 4u && (h.required_caps & APP_CAP_L4S)) ?
-          &app_api_legacy_l4s : &app_api);
+    if (h.api_min == 4u && (h.required_caps & APP_CAP_L4S))
+        app_call_legacy_l4s(entry);
+    else
+        entry(&app_api);
 #else
     entry(&app_api);
 #endif

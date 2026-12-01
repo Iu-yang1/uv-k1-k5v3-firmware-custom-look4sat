@@ -34,10 +34,11 @@ class PortLayoutTest(unittest.TestCase):
         self.assertIn('h->api_min == 3u && (h->required_caps & APP_CAP_SERIAL)',loader)
         self.assertIn('memcmp(h->name, "Look4Sat", 9)',loader)
         self.assertIn('memcmp(h->name, "CWPractice", 11)',loader)
-        self.assertIn('#define APP_TABLE_SIZE 400u',loader)
-        self.assertIn('.legacy_l4s_request_page = L4S_RequestPage',loader)
+        self.assertIn('legacy.api_size = 400u',loader)
+        self.assertIn('legacy.legacy_l4s_request_page = L4S_RequestPage',loader)
         self.assertIn('h.api_min == 4u',loader)
-        self.assertIn('&app_api_legacy_l4s',loader)
+        self.assertIn('app_call_legacy_l4s(entry)',loader)
+        self.assertNotIn('static const app_api_t app_api_legacy_l4s',loader)
 
     def test_optional_services_are_compiled_only_for_full_profiles(self):
         presets=json.loads((ROOT/'CMakePresets.json').read_text(encoding='utf-8'))

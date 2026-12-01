@@ -46,6 +46,13 @@ static L4S_MenuState menu;
 static L4S_UserConfig profile;
 static L4S_Store store;
 static L4S_Macros macros;
+/* Store and Macro transactions are mutually exclusive in the command
+ * dispatcher and local-key state machine. Read-only queries never use
+ * the transaction workspace. Initializers run serially at boot. */
+static union {
+    L4S_StoreWorkspace store;
+    uint8_t macros[L4S_MACRO_WORKSPACE_BYTES];
+} transaction_workspace;
 static L4S_UserConfig pending_config;
 static bool local_save_pending,completion_handled;
 static bool apply_user_config(const L4S_UserConfig *config);
@@ -383,7 +390,7 @@ static const L4S_Ops ops={enter,leave,validate_pair,apply_pair,set_mode,tone,ptt
 
 void L4S_ControlTick(void)
 {
-    if (!initialized) { L4S_Init(&state,&ops);L4S_StoreInit(&store,&store_ops);L4S_MacrosInit(&macros,&store_ops);initialized=true; }
+    if (!initialized) { L4S_Init(&state,&ops);L4S_StoreInit(&store,&store_ops,&transaction_workspace.store);L4S_MacrosInit(&macros,&store_ops,transaction_workspace.macros);initialized=true; }
     if (requested_page) {
         const uint8_t page = requested_page;
         requested_page = 0;

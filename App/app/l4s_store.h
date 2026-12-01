@@ -18,14 +18,17 @@ typedef struct {
     bool (*valid)(const uint8_t record[64]);
 } L4S_StoreOps;
 typedef struct {
+    uint8_t page[256], change[64];
+} L4S_StoreWorkspace;
+typedef struct {
     const L4S_StoreOps *ops;
+    L4S_StoreWorkspace *workspace;
     uint32_t active, generation, destination, transaction, crc, verify_crc, io_started;
     uint16_t offset;
     uint8_t phase,error,progress,slot,used,kind,added,replaced,deleted,change_slot;
     bool pending,cancel,auto_confirm,source_legacy,read_only,ready,committing;
-    uint8_t page[256],change[64];
 } L4S_Store;
-void L4S_StoreInit(L4S_Store *,const L4S_StoreOps *);
+void L4S_StoreInit(L4S_Store *,const L4S_StoreOps *,L4S_StoreWorkspace *);
 void L4S_StoreTick(L4S_Store *,uint32_t now);
 bool L4S_StoreBusy(const L4S_Store *);
 void L4S_StoreRead(const L4S_Store *,unsigned slot,uint8_t record[64]);

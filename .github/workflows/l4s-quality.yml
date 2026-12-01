@@ -25,7 +25,7 @@ jobs:
             tools/l4s/display_host.c tools/l4s/host.c \
             -o build/host/l4s_host.dll
       - name: Test adaptive overlay slot discovery
-        run: python3 -m unittest discover -s tools/serialtool -p test_app_slots.py
+        run: python3 -m unittest discover -s tools/serialtool -p 'test_*.py'
       - name: Run native L4S regression suite
         run: |
           cd tools/l4s

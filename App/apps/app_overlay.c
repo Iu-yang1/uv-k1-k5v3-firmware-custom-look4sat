@@ -789,8 +789,8 @@ _Static_assert(APP_CFG_OFFSET + APP_CONFIG_LOCAL_MAX <= APP_CFG_OWNER &&
 #define APP_JOURNAL_BASE     PY25Q16_SECURITY_ADDR(1)
 #define APP_JOURNAL_MAGIC    0x314A5352u   /* "RSJ1", little endian */
 #define APP_JOURNAL_IDLE     0xFEu
-#define APP_JOURNAL_HANDOFF  0x40u         /* slot 0..63 | this: a hand-off launch */
-_Static_assert(APP_SLOT_COUNT <= APP_JOURNAL_HANDOFF, "a slot must fit below the hand-off flag");
+#include "app_journal_codec.h"
+_Static_assert(APP_SLOT_COUNT <= APP_JOURNAL_SLOT_COUNT, "journal encoding cannot represent slot count");
 #define APP_JOURNAL_RESERVE  512u    /* 25 configs of 16 B, 4 of 117 B */
 #define APP_JOURNAL_GAP_10MS 200u    /* 2 s */
 
@@ -837,7 +837,8 @@ static void app_journal_config(void)
     if (app_state.journal_off + 4u + app_state.cfg_len > PY25Q16_SECURITY_SIZE)
         return;   /* full: never erased under an app, the rest is kept on EXIT */
     app_state.journal_tick = now;
-    app_journal_write(app_state.run_slot, app_state.cfg_buf, app_state.cfg_len, 0u);
+    app_journal_write(app_journal_encode(app_state.run_slot, false),
+                      app_state.cfg_buf, app_state.cfg_len, 0u);
 }
 
 /* ---- API level 2: time, randomness, read-only assets ---- */
@@ -1482,9 +1483,17 @@ static const app_api_t app_api = {
  * compatibility table in a separate call frame avoids permanent SRAM use
  * and avoids retaining a second 412-byte initializer in internal flash.
  * Its lifetime covers the entire synchronous entry call. */
+/* Keep the copy length dynamic across LTO. GCC -Oz otherwise expands the
+ * struct initializer into hundreds of Thumb instructions. */
+static __attribute__((noipa)) void app_copy_table(void *dst, const void *src, size_t len)
+{
+    memcpy(dst, src, len);
+}
+
 static __attribute__((noinline)) void app_call_legacy_l4s(app_entry_t entry)
 {
-    app_api_t legacy = app_api;
+    app_api_t legacy;
+    app_copy_table(&legacy, &app_api, sizeof(legacy));
     legacy.api_level = 4u;
     legacy.api_size = 400u;
     legacy.legacy_l4s_request_page = L4S_RequestPage;
@@ -1615,10 +1624,10 @@ static uint8_t app_launch(uint8_t slot)
     app_state.journal_pending = false;
 #ifdef ENABLE_OVERLAY_HANDOFF
     const uint8_t sent = app_state.handoff_unread ? (uint8_t)(1u + app_state.handoff_len) : 0u;
-    app_journal_write(sent ? (uint8_t)(slot | APP_JOURNAL_HANDOFF) : slot,
+    app_journal_write(app_journal_encode(slot, sent != 0u),
                       &app_state.handoff_from, sent, APP_JOURNAL_RESERVE);
 #else
-    app_journal_write(slot, app_state.cfg_buf, 0u, APP_JOURNAL_RESERVE);
+    app_journal_write(app_journal_encode(slot, false), app_state.cfg_buf, 0u, APP_JOURNAL_RESERVE);
 #endif
 
     app_state.allow_screen_saver = (h.flags & APP_FLAG_SCREEN_SAVER) != 0;
@@ -1828,18 +1837,20 @@ uint8_t APP_ResumeOverlay(void)
             break;
         }
         off += 4u + len;
-        if ((rec[0] & 0xC0u) == APP_JOURNAL_HANDOFF) {   /* a hand-off launch */
+        bool handoff;
+        const uint8_t decoded = app_journal_decode(rec[0], &handoff);
+        if (handoff) {
             const uint8_t n = len <= 1u + APP_HANDOFF_MAX ? len : 1u + APP_HANDOFF_MAX;
-            slot = rec[0] & 0x3Fu;
+            slot = decoded;
             hand = (uint8_t)(slot + 1u);
             app_state.cfg_len = 0;
             memcpy(&app_state.handoff_from, rec + 2u, n);    /* sender, message */
             app_state.handoff_len = n ? (uint8_t)(n - 1u) : 0u;
             continue;
         }
-        if (rec[0] != slot)
+        if (decoded != slot)
             hand = 0;                           /* another run: no message */
-        slot = rec[0];
+        slot = decoded;
         app_state.cfg_len = len;
         memcpy(app_state.cfg_buf, rec + 2u, len);
     }

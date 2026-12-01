@@ -1465,11 +1465,7 @@ void APP_Update(void)
 #endif
 
 #ifdef ENABLE_USB
-    if (UART_IsCommandAvailable(UART_PORT_VCP)) {
-        // SCHEDULER_Disable();
-        UART_HandleCommand(UART_PORT_VCP);
-        // SCHEDULER_Enable();
-    }
+    UART_ProcessCommand(UART_PORT_VCP);
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN
@@ -1970,11 +1966,7 @@ void APP_TimeSlice10ms(void)
     gFlashLightBlinkCounter++;
 
 #ifdef ENABLE_UART
-    if (UART_IsCommandAvailable(UART_PORT_UART)) {
-        // SCHEDULER_Disable();
-        UART_HandleCommand(UART_PORT_UART);
-        // SCHEDULER_Enable();
-    }
+    UART_ProcessCommand(UART_PORT_UART);
 #endif
 
 #ifdef ENABLE_CW_MODULATOR

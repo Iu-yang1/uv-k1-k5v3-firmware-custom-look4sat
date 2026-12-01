@@ -26,7 +26,7 @@
 #include "app/uart.h"
 #ifdef ENABLE_L4S_CONTROL
 #include "app/l4s_control.h"
-static uint16_t l4s_uart_size, l4s_vcp_size;
+static uint16_t l4s_command_size;
 #endif
 #ifdef ENABLE_AIRCOPY_UART
 #include "app/aircopy.h"
@@ -203,14 +203,16 @@ typedef union
 } UART_Command_t __attribute__ ((aligned (4)));
 
 
+/* The two RX rings remain independent. A completed frame is copied into
+ * this staging object only by the synchronous parse-and-dispatch path;
+ * neither the DMA nor the USB ISR writes here. */
+static UART_Command_t command;
 #if defined(ENABLE_UART)
     static uint32_t UART_Timestamp;
-    static UART_Command_t UART_Command;
     static uint16_t gUART_WriteIndex;
 #endif
 #if defined(ENABLE_USB)
     static uint32_t VCP_Timestamp;
-    static UART_Command_t VCP_Command;
     uint16_t VCP_ReadIndex;   /* also read by overlay apps (app_overlay.c) */
 #endif
 
@@ -737,7 +739,7 @@ static void CMD_0602_WriteBK4819Reg(const uint8_t *pBuffer)
 }
 #endif
 
-bool UART_IsCommandAvailable(uint32_t Port)
+static bool UART_IsCommandAvailable(uint32_t Port)
 {
     uint16_t Index;
     uint16_t TailIndex;
@@ -748,7 +750,7 @@ bool UART_IsCommandAvailable(uint32_t Port)
     uint8_t *ReadBuf;
     uint16_t ReadBufSize;
     uint16_t *pReadPointer;
-    UART_Command_t *pUART_Command;
+    UART_Command_t *const pUART_Command = &command;
 
     switch (Port)
     {
@@ -758,7 +760,6 @@ bool UART_IsCommandAvailable(uint32_t Port)
         ReadBuf = UART_DMA_Buffer;
         ReadBufSize = sizeof(UART_DMA_Buffer);
         pReadPointer = &gUART_WriteIndex;
-        pUART_Command = &UART_Command;
         break;
 #endif
 #if defined(ENABLE_USB)
@@ -767,7 +768,6 @@ bool UART_IsCommandAvailable(uint32_t Port)
         ReadBuf = VCP_RxBuf;
         ReadBufSize = sizeof(VCP_RxBuf);
         pReadPointer = &VCP_ReadIndex;
-        pUART_Command = &VCP_Command;
         break;
 #endif
     default:
@@ -889,8 +889,7 @@ bool UART_IsCommandAvailable(uint32_t Port)
     Crc = pUART_Command->Buffer[Size] | (pUART_Command->Buffer[Size + 1] << 8);
 
 #ifdef ENABLE_L4S_CONTROL
-    if (Port == UART_PORT_VCP) l4s_vcp_size=Size;
-    else l4s_uart_size=Size;
+    l4s_command_size=Size;
 #endif
     bool crc_ok=CRC_Calculate(pUART_Command->Buffer, Size)==Crc;
 #ifdef ENABLE_L4S_CONTROL
@@ -917,29 +916,12 @@ static uint32_t mb_port_timestamp(uint32_t Port)
 }
 #endif
 
-void UART_HandleCommand(uint32_t Port)
+static void UART_HandleCommand(uint32_t Port)
 {
-    UART_Command_t *pUART_Command;
-
-    switch (Port)
-    {
-#if defined(ENABLE_UART)
-    case UART_PORT_UART:
-        pUART_Command = &UART_Command;
-        break;
-#endif
-#if defined(ENABLE_USB)
-    case UART_PORT_VCP:
-        pUART_Command = &VCP_Command;
-        break;
-#endif
-    default:
-        return;
-    }
+    UART_Command_t *const pUART_Command = &command;
 
 #ifdef ENABLE_L4S_CONTROL
-    if (L4S_HandleUart(Port,pUART_Command->Buffer,
-        Port == UART_PORT_VCP ? l4s_vcp_size : l4s_uart_size)) return;
+    if (L4S_HandleUart(Port,pUART_Command->Buffer,l4s_command_size)) return;
 #endif
     switch (pUART_Command->Header.ID)
     {
@@ -1644,15 +1626,18 @@ void UART_ResetRxParser(void)
 }
 #endif
 
+void UART_ProcessCommand(uint32_t Port)
+{
+    if (UART_IsCommandAvailable(Port))
+        UART_HandleCommand(Port);
+}
+
 void UART_ServiceCommands(void)
 {
 #ifdef ENABLE_USB
-    if (UART_IsCommandAvailable(UART_PORT_VCP))
-        UART_HandleCommand(UART_PORT_VCP);
+    UART_ProcessCommand(UART_PORT_VCP);
 #endif
-
 #ifdef ENABLE_UART
-    if (UART_IsCommandAvailable(UART_PORT_UART))
-        UART_HandleCommand(UART_PORT_UART);
+    UART_ProcessCommand(UART_PORT_UART);
 #endif
 }

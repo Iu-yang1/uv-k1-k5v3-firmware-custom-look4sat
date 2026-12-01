@@ -18,6 +18,7 @@ bool L4S_FilterKey(L4S_State *state, KEY_Code_t key, bool pressed, bool *release
         return true;
     }
     if (!L4S_TrackingActive(state)) return false;
+    if(pressed && key>=KEY_5 && key<=KEY_7) state->ui_page=key==KEY_7?0:key-KEY_5+1;
     if (key==KEY_EXIT && pressed) {
         *release_latch=true;
         L4S_Abort(state,L4S_CANCELLED);

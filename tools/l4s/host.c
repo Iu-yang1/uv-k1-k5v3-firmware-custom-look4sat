@@ -100,8 +100,9 @@ EXPORT uint8_t Host_OfflinePair(uint32_t rx,uint32_t tx_freq) {
     return L4S_ApplyTrackingPair(&state,(L4S_Pair){rx,tx_freq,state.applied.revision+1,true});
 }
 #endif
+void Host_DisplayFont(uint8_t);
 void Host_StoreEnsure(void);
-EXPORT void Host_Reset(void) { Host_StoreEnsure();tx=progress=0;active=denied=false;starts=leaves=writes=0;clock_ms=0;key_latch=false;memset(&menu,0,sizeof(menu));L4S_Init(&state,&ops);observed_store_generation=L4S_GetStore()->generation; }
+EXPORT void Host_Reset(void) { Host_DisplayFont(0);Host_StoreEnsure();tx=progress=0;active=denied=false;starts=leaves=writes=0;clock_ms=0;key_latch=false;memset(&menu,0,sizeof(menu));L4S_Init(&state,&ops);observed_store_generation=L4S_GetStore()->generation; }
 EXPORT void Host_Tick(uint32_t now) {
     clock_ms=now;
     L4S_Tick(&state,now);

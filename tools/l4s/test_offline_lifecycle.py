@@ -35,8 +35,9 @@ class OfflineLifecycle(unittest.TestCase):
         self.assertEqual(0,self.lib.Host_LocalPtt(0,9001))
         self.assertEqual(0,self.lib.Host_OfflinePair(436796000,145849000))
         self.assertEqual(0,self.lib.Host_Render(c.create_string_buffer(896)))
-        self.assertIn(b"OF FM",self.lib.Host_DisplayText(0))
-        self.assertEqual(b"RX 436.79600",self.lib.Host_DisplayText(2))
+        self.assertIn(b"INT",self.lib.Host_DisplayText(0))
+        self.assertEqual(b"RX 436.796",self.lib.Host_DisplayText(1))
+        self.assertEqual(b"FM 00",self.lib.Host_DisplayText(2))
 
     def test_usb_session_still_expires(self):
         self.assertEqual(0,self.fw.request(body(OPEN,1,123),10)[5])

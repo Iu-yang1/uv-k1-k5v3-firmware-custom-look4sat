@@ -808,8 +808,11 @@ _Static_assert(MB_ASSET_REGION_BASE + MB_SLOT_COUNT * MB_ASSET_SLOT_SIZE <= 0x00
 _Static_assert(MB_SLOT_IMG_OFFSET+MB_INT_APP_SIZE <= MB_ASSET_TAIL_OFFSET &&
                MB_ASSET_TAIL_OFFSET+MB_ASSET_TAIL_SIZE == MB_SLOT_STRIDE &&
                MB_ASSET_TAIL_OFFSET%MB_EXT_SECTOR == 0 &&
-               MB_ASSET_CAPACITY == MB_ASSET_SLOT_SIZE+MB_ASSET_TAIL_SIZE,
+               MB_ASSET_CAPACITY == MB_ASSET_SLOT_SIZE+MB_ASSET_TAIL_SIZE+MB_ASSET_EXT_SIZE,
                "asset tail must be disjoint from firmware image");
+_Static_assert(MB_ASSET_EXT_BASE%MB_EXT_SECTOR==0 && MB_ASSET_EXT_SIZE==MB_EXT_SECTOR &&
+               MB_ASSET_EXT_BASE+MB_SLOT_COUNT*MB_ASSET_EXT_SIZE<=0x1AA000u,
+               "asset extension must not overlap ephemeris");
 
 uint32_t MB_AssetAddress(uint8_t slot,uint32_t offset,uint32_t *n)
 {
@@ -817,9 +820,14 @@ uint32_t MB_AssetAddress(uint8_t slot,uint32_t offset,uint32_t *n)
         *n=MB_ASSET_SLOT_SIZE-offset;
         return MB_ASSET_REGION_BASE+(uint32_t)slot*MB_ASSET_SLOT_SIZE+offset;
     }
+    if(offset<MB_ASSET_SLOT_SIZE+MB_ASSET_TAIL_SIZE){
+        *n=MB_ASSET_SLOT_SIZE+MB_ASSET_TAIL_SIZE-offset;
+        return MB_SLOT0_EXT_BASE+(uint32_t)slot*MB_SLOT_STRIDE+
+               MB_ASSET_TAIL_OFFSET+offset-MB_ASSET_SLOT_SIZE;
+    }
     *n=MB_ASSET_CAPACITY-offset;
-    return MB_SLOT0_EXT_BASE+(uint32_t)slot*MB_SLOT_STRIDE+
-           MB_ASSET_TAIL_OFFSET+offset-MB_ASSET_SLOT_SIZE;
+    return MB_ASSET_EXT_BASE+(uint32_t)slot*MB_ASSET_EXT_SIZE+
+           offset-MB_ASSET_SLOT_SIZE-MB_ASSET_TAIL_SIZE;
 }
 
 static uint32_t mb_asset_base(uint8_t slot)
@@ -868,6 +876,17 @@ uint8_t MB_AssetValidate(uint8_t slot, const uint8_t *build_id, uint32_t payload
     return MB_OK;
 }
 
+/* An old FAP1 header in the retired 82--84 range means the user must
+ * migrate the app before its sector (header or code) can be repurposed.
+ * Check before touching any sector of the asset pack. */
+static bool mb_asset_retired_app(uint8_t slot)
+{
+    uint32_t magic;
+    uint32_t header=MB_ASSET_EXT_BASE+((uint32_t)slot/2u)*0x2000u;
+    mb_ext_read(header,(uint8_t *)&magic,sizeof(magic));
+    return magic==0x31504146u;
+}
+
 uint8_t MB_AssetErase(uint8_t slot)
 {
     if (slot >= MB_SLOT_COUNT)
@@ -875,6 +894,8 @@ uint8_t MB_AssetErase(uint8_t slot)
 
     mb_spi_err = 0;
     mb_spi_polled_mode();
+    if(mb_asset_retired_app(slot))return MB_ERR_PROTECTED;
+    if(mb_spi_err)return MB_ERR_SPI;
     for(uint32_t off=0;off<MB_ASSET_CAPACITY;off+=MB_EXT_SECTOR){
         uint32_t n;
         if(!mb_ext_sector_erase(MB_AssetAddress(slot,off,&n)))return MB_ERR_SPI;
@@ -894,6 +915,10 @@ uint8_t MB_AssetWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32
 
     mb_spi_err=0;
     mb_spi_polled_mode();
+    if(offset+len>MB_ASSET_SLOT_SIZE+MB_ASSET_TAIL_SIZE){
+        if(mb_asset_retired_app(slot))return MB_ERR_PROTECTED;
+        if(mb_spi_err)return MB_ERR_SPI;
+    }
     while(len){
         uint32_t n;
         const uint32_t addr=MB_AssetAddress(slot,offset,&n);

@@ -62,7 +62,7 @@ def patch(root):
     path.write_text(source, encoding="utf-8")
     package = root / "js" / "firmware-package.js"
     package.write_text(replace_once(package.read_text(encoding="utf-8"),
-        "const ZONE_SIZE = 0x4000;", "const ZONE_SIZE = 0x5000;"), encoding="utf-8")
+        "const ZONE_SIZE = 0x4000;", "const ZONE_SIZE = 0x6000;"), encoding="utf-8")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

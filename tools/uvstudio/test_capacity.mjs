@@ -8,7 +8,7 @@ const start = source.indexOf('async function appDiscoverSlotCount(');
 const end = source.indexOf('async function appErase(', start);
 assert.ok(start >= 0 && end > start);
 const discover = vm.runInNewContext(source.slice(start, end) + '\nappDiscoverSlotCount');
-for (const count of [16, 48, 64, 84, 100]) {
+for (const count of [16, 48, 64, 81, 84, 100]) {
   test('discovers ' + count + ' physical slots including empty ones', async () => {
     let calls = 0;
     assert.equal(await discover(async slot => {
@@ -32,7 +32,7 @@ const packagePath=(process.argv[2]??'upstream-site/uvstudio/js/flash.js').replac
 const sandbox={Uint8Array,DataView};
 vm.runInNewContext(readFileSync(packagePath,'utf8'),sandbox);
 const fw=sandbox.UVStudioFirmwarePackage;
-for(const size of [0x4000,0x4001,0x5000,0x5001]){
+for(const size of [0x4000,0x4001,0x5000,0x5001,0x6000,0x6001]){
   test('firmware pack boundary '+size,()=>{
     const pack=new Uint8Array(size);
     const view=new DataView(pack.buffer);
@@ -41,16 +41,16 @@ for(const size of [0x4000,0x4001,0x5000,0x5001]){
     view.setUint16(6,32,true);
     view.setUint32(8,size-32,true);
     view.setUint32(12,fw.crc32(pack.subarray(32)),true);
-    if(size>0x5000)assert.throws(()=>fw.parseAssetPack(pack),/larger/);
+    if(size>0x6000)assert.throws(()=>fw.parseAssetPack(pack),/larger/);
     else assert.equal(fw.parseAssetPack(pack).payloadSize,size-32);
   });
 }
 const infoStart=source.indexOf('async function assetInfo(');
 const infoEnd=source.indexOf('async function assetErase(',infoStart);
-for(const [length,capacity] of [[52,16384],[53,20480]]){
+for(const [length,capacity] of [[52,16384],[53,20480],[53,24576]]){
   test('asset INFO negotiation '+length+' bytes',async()=>{
     const data=new Uint8Array(length);
-    if(length===53)data[52]=20;
+    if(length===53)data[52]=capacity/1024;
     const info=vm.runInNewContext(source.slice(infoStart,infoEnd)+'\nassetInfo',{
       Uint8Array,MSG_ASSET_INFO:0x0750,MSG_ASSET_INFO_RESP:0x0751,
       window:{UVStudioFirmwarePackage:fw},slotCommand:async()=>data

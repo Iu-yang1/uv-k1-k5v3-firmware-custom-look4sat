@@ -94,7 +94,7 @@ class PortLayoutTest(unittest.TestCase):
         package = binary.with_name(target + '.bin')
         self.assertTrue(assets.is_file())
         self.assertGreater(assets.stat().st_size, 0)
-        self.assertLessEqual(assets.stat().st_size, 20 * 1024)
+        self.assertLessEqual(assets.stat().st_size, 24 * 1024)
         self.assertTrue(package.is_file())
         self.assertGreater(package.stat().st_size, binary.stat().st_size)
         self.assertTrue(elf.is_file(), 'successful current link is required')
@@ -133,19 +133,24 @@ class PortLayoutTest(unittest.TestCase):
         image=define(p,"MB_SLOT_IMG_OFFSET")+define(p,"MB_INT_APP_SIZE")
         self.assertLessEqual((image+4095)&~4095,tail)
         self.assertEqual(stride,tail+size)
-        self.assertEqual(define(p,"MB_ASSET_CAPACITY"),define(p,"MB_ASSET_SLOT_SIZE")+size)
+        self.assertEqual(define(p,"MB_ASSET_CAPACITY"),define(p,"MB_ASSET_SLOT_SIZE")+size+define(p,"MB_ASSET_EXT_SIZE"))
         for slot in range(5):
             base=define(p,"MB_SLOT0_EXT_BASE")+slot*stride
             self.assertLessEqual(base+tail+size,0x0c0000)
 
     def test_extended_slot_count_preserves_original_addresses_and_asset_boundary(self):
         path = "App/apps/app_overlay.h"
-        self.assertEqual(84, define(path, "APP_SLOT_COUNT"))
+        self.assertEqual(81, define(path, "APP_SLOT_COUNT"))
         self.assertEqual(0x102000, define(path, "APP_REGION_BASE"))
         self.assertEqual(0x2000, define(path, "APP_SLOT_STRIDE"))
         self.assertEqual(0x1000, define(path, "APP_CODE_OFFSET"))
-        self.assertEqual(define(path, "APP_REGION_BASE") + 84 * define(path, "APP_SLOT_STRIDE"),
-                         define("App/app/l4s_ephemeris.h", "L4S_EPH_BANK_A"))
+        self.assertEqual(define(path, "APP_REGION_BASE") + 81 * define(path, "APP_SLOT_STRIDE"),
+                         define("App/driver/mb_flash.h", "MB_ASSET_EXT_BASE"))
+        ext=define("App/driver/mb_flash.h","MB_ASSET_EXT_BASE")
+        self.assertLessEqual(ext+5*define("App/driver/mb_flash.h","MB_ASSET_EXT_SIZE"),
+                             define("App/app/l4s_ephemeris.h","L4S_EPH_BANK_A"))
+        self.assertEqual(define("App/app/l4s_ephemeris.h","L4S_EPH_BANK_B")+65536,
+                         define("App/driver/mb_flash.h","MB_ASSET_REGION_BASE"))
         for name in ("Look4Sat", "CWPractice"):
             data = (ROOT / "build/Apps" / (name + ".app")).read_bytes()
             header = struct.unpack("<4sHBBIIHH16s16sIIHH", data[:64])

@@ -11,4 +11,4 @@ Run:
 
 Open http://localhost:8000/ in a Web Serial-capable browser. CI produces the adapted full studio as uvstudio-l4s. No modification to upstream's site or firmware catalog is performed.
 
-Physical app count is discovered via INFO (0x0730/0x0731) using APP_ERR_SLOT as the boundary. Empty slots are valid. The 16/48/64/100-slot formats keep their existing addresses and wire commands. The adaptation does not implement any extended app image format yet. The original upstream user interface and erase/write/read flows are retained. Hardware connection remains to be verified.
+Physical app count is discovered via INFO (0x0730/0x0731) using APP_ERR_SLOT as the boundary. Empty slots are valid. The 16/48/64/81/84/100-slot formats keep their existing addresses and wire commands. The adaptation does not implement any extended app image format yet. The original upstream user interface and erase/write/read flows are retained. Asset capacity is discovered from the running firmware (16/20/24 KiB); do not use an old firmware's slot inventory to write into the retired region. Hardware connection remains to be verified.

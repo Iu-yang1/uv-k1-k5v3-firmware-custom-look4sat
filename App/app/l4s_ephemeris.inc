@@ -16,14 +16,6 @@ static void eph_storage(L4S_EphCall *q) {
     if(!n){q->result=L4S_BAD_LENGTH;return;}
     switch(p[0]){
     case 0: if(n!=1)q->result=L4S_BAD_LENGTH;return;
-    case 1:
-        if(n!=9){q->result=L4S_BAD_LENGTH;return;}
-        {
-            uint64_t utc=eph_u32(p+1)|(uint64_t)eph_u32(p+5)<<32;
-            if(utc<1577836800000ULL || utc>4102444800000ULL){q->result=L4S_RANGE;return;}
-            L4S_EphClockSync(&c->clock,utc,q->now);c->sync_tick=q->now;
-        }
-        return;
     case 2:
         if(n!=13){q->result=L4S_BAD_LENGTH;return;}
         if(q->allow_begin && L4S_EphStoreBegin(s,eph_u32(p+1),eph_u32(p+5),eph_u32(p+9))){

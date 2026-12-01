@@ -15,3 +15,9 @@ Remaining:
 - P2/P3: design extended overlay format with contiguous extents, a preserved V1 header/slot map and explicit loader capability negotiation. 8 KiB must not alias live globals, SPI cache or the stack; measure stack high-water under USB IRQ, CW and overlay entry. Multi-segment code needs validated relocation/link addresses and immutable call gates, not arbitrary jumps into SPI NOR. Do not claim 8 KiB runtime support before those tests.
 
 No physical erase map or bootloader changes in this commit. No runtime stack high-water or hardware tests performed.
+
+## Convergence update: L4E2 and split asset extension
+
+The 100-slot target was superseded by the approved app-slot reduction: 81 retained slots, five 4 KiB asset extensions and a 4 KiB reserve, two 64 KiB ephemeris banks. The 24 KiB logical asset pack retains the original 16 KiB and 4 KiB tail addressing. The previous ARM link exceeded 20 KiB by 1259 bytes; the resource extension addresses that specific failure, without dropping fonts, modes or banked UI functions. Legacy app headers in the retired slots are checked before overlapping writes. The final ARM link, physical SPI behavior and on-device stack watermark remain acceptance measurements, not inferred from the capacity change.
+
+UTC synchronization is resident and invoked by every new phone L4S session, not conditional on downloading/uploading orbital data. No hardware RTC or GNSS is added; a power reset invalidates the clock until the phone reconnects.

@@ -59,14 +59,16 @@ int main(void) {
     for(unsigned slot=0;slot<MB_SLOT_COUNT;slot++){
         const uint32_t base=MB_ASSET_REGION_BASE+slot*MB_ASSET_SLOT_SIZE;
         const uint32_t tail=MB_SLOT0_EXT_BASE+slot*MB_SLOT_STRIDE+MB_ASSET_TAIL_OFFSET;
-        const unsigned sizes[]={512,MB_ASSET_SLOT_SIZE,MB_ASSET_SLOT_SIZE+1,MB_ASSET_CAPACITY};
+        const uint32_t ext=MB_ASSET_EXT_BASE+slot*MB_ASSET_EXT_SIZE;
+        const unsigned sizes[]={512,MB_ASSET_SLOT_SIZE,MB_ASSET_SLOT_SIZE+1,
+            MB_ASSET_SLOT_SIZE+MB_ASSET_TAIL_SIZE,MB_ASSET_SLOT_SIZE+MB_ASSET_TAIL_SIZE+1,MB_ASSET_CAPACITY};
         for(unsigned j=0;j<sizeof(sizes)/sizeof(sizes[0]);j++){
             unsigned size=sizes[j],n;
             memset(nor,0x69,sizeof(nor));
             assert(MB_AssetErase(slot)==MB_OK);
             for(unsigned i=0;i<sizeof(nor);i++)
                 assert(nor[i]==(((i>=base&&i<base+MB_ASSET_SLOT_SIZE)||
-                    (i>=tail&&i<tail+MB_ASSET_TAIL_SIZE))?0xff:0x69));
+                    (i>=tail&&i<tail+MB_ASSET_TAIL_SIZE)||(i>=ext&&i<ext+MB_ASSET_EXT_SIZE))?0xff:0x69));
             for(unsigned i=sizeof(fw_assets_header_t);i<size;i++)pack[i]=(uint8_t)(i*31u+slot);
             fw_assets_header_t h={.magic=FW_ASSETS_MAGIC,.version=FW_ASSETS_VERSION,
                 .header_size=sizeof(h),.payload_size=size-sizeof(h),
@@ -82,13 +84,24 @@ int main(void) {
             assert(MB_AssetWrite(slot,0,pack,sizeof(h))==MB_OK);
             assert(MB_AssetValidate(slot,h.build_id,h.payload_size,NULL)==MB_OK);
             assert(memcmp(nor+base,pack,size<MB_ASSET_SLOT_SIZE?size:MB_ASSET_SLOT_SIZE)==0);
-            if(size>MB_ASSET_SLOT_SIZE)
-                assert(memcmp(nor+tail,pack+MB_ASSET_SLOT_SIZE,size-MB_ASSET_SLOT_SIZE)==0);
+            if(size>MB_ASSET_SLOT_SIZE){
+                unsigned left=size-MB_ASSET_SLOT_SIZE;
+                unsigned n_tail=left<MB_ASSET_TAIL_SIZE?left:MB_ASSET_TAIL_SIZE;
+                assert(memcmp(nor+tail,pack+MB_ASSET_SLOT_SIZE,n_tail)==0);
+                if(left>n_tail)assert(memcmp(nor+ext,pack+MB_ASSET_SLOT_SIZE+n_tail,left-n_tail)==0);
+            }
             assert(MB_AssetWrite(slot,MB_ASSET_CAPACITY,pack,1)==MB_ERR_SIZE);
             assert(MB_AssetValidate(slot,h.build_id,h.payload_size+1,NULL)==MB_ERR_MISMATCH);
             nor[size>MB_ASSET_SLOT_SIZE?tail:base+sizeof(h)]^=1;
             assert(MB_AssetValidate(slot,NULL,0,NULL)==MB_ERR_CRC);
         }
+    }
+    for(unsigned slot=0;slot<MB_SLOT_COUNT;slot++){
+        memset(nor,0x69,sizeof(nor));
+        memcpy(nor+MB_ASSET_EXT_BASE+(slot/2)*0x2000,"FAP1",4);
+        assert(MB_AssetErase(slot)==MB_ERR_PROTECTED);
+        assert(MB_AssetWrite(slot,MB_ASSET_SLOT_SIZE+MB_ASSET_TAIL_SIZE,pack,1)==MB_ERR_PROTECTED);
+        assert(nor[MB_ASSET_REGION_BASE+slot*MB_ASSET_SLOT_SIZE]==0x69);
     }
     assert(MB_AssetErase(MB_SLOT_COUNT)==MB_ERR_SLOT);
     assert(MB_AssetWrite(MB_SLOT_COUNT,0,pack,1)==MB_ERR_SLOT);

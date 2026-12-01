@@ -420,6 +420,7 @@ static uint8_t eph_call(uint8_t action,const uint8_t *p,size_t n,int direction)
 }
 static uint8_t ephemeris_command(const uint8_t *p,size_t n)
 {
+    if(n&&p[0]==1)return eph_sync_clock(&eph,p,n,millis());
     if(n==1&&p[0]==0&&eph.initialized)return L4S_APPLIED;
     const uint8_t result=eph_call(EPH_COMMAND,p,n,0);
     if(eph_busy(&eph))state.pair_ready=false;

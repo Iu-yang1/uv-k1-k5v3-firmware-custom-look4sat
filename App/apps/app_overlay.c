@@ -104,10 +104,10 @@ _Static_assert(APP_SCREEN_SAVE_LEN == sizeof(gStatusLine) + sizeof(gFrameBuffer)
 _Static_assert(APP_SLOT_BASE(APP_SLOT_COUNT) <= 0x001DE000u,
                "overlay app slots overlap the Sonic 4K reserve");
 #ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
-/* 84 slots, then two 64 KiB ephemeris banks. */
-#define APP_SLOT_CEILING 84u
+/* 81 slots, five extra asset sectors, then two 64 KiB ephemeris banks. */
+#define APP_SLOT_CEILING 81u
 _Static_assert(APP_SLOT_COUNT <= APP_SLOT_CEILING &&
-               APP_SLOT_BASE(APP_SLOT_CEILING) == 0x1AA000u && 0x1CA000u == MB_ASSET_REGION_BASE,
+               APP_SLOT_BASE(APP_SLOT_CEILING) == MB_ASSET_EXT_BASE && 0x1CA000u == MB_ASSET_REGION_BASE,
                "overlay app slots overlap the firmware assets");
 #endif
 

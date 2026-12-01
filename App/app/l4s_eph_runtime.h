@@ -26,4 +26,12 @@ typedef struct {
 static inline bool eph_busy(const L4S_EphCache *c) {
     return c->store.pending || (c->store.phase>=EPH_ERASE && c->store.phase<=EPH_COMMIT);
 }
+/* UTC anchor is resident: it does not require a usable asset pack or idle NOR. */
+static inline uint8_t eph_sync_clock(L4S_EphCache *c,const uint8_t *p,size_t n,uint32_t now) {
+    if(n!=9)return L4S_BAD_LENGTH;
+    uint64_t utc=L4S_Read32(p+1)|(uint64_t)L4S_Read32(p+5)<<32;
+    if(utc<1577836800000ULL || utc>4102444800000ULL)return L4S_RANGE;
+    c->clock.utc_ms=utc;c->clock.tick=now;c->clock.valid=true;c->sync_tick=now;
+    return L4S_APPLIED;
+}
 #endif

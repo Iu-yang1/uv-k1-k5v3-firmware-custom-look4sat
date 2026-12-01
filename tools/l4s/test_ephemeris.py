@@ -55,6 +55,26 @@ class EphemerisTest(unittest.TestCase):
     def field(self,n):return self.lib.Host_EphField(n)
     def start(self):
         self.assertEqual(0,self.send(CLOSE)[5]);self.assertEqual(0,self.lib.Host_EphStart(self.now))
+    def test_clock_is_independent_of_storage_and_reanchors_on_reconnect(self):
+        import ctypes
+        self.lib.Host_EphUtc.restype=ctypes.c_uint64
+        self.lib.Host_EphUtc.argtypes=[ctypes.c_uint32]
+        self.lib.Host_EphForeign(0)
+        self.lib.Host_EphForeign(1)
+        self.clock()
+        self.assertEqual(0,self.lib.Host_EphInitialized())
+        self.assertEqual(UTC+123,self.lib.Host_EphUtc(self.now+123))
+        self.assertEqual(0,self.send(CLOSE)[5])
+        self.session+=1
+        self.now+=600
+        self.assertEqual(0,self.send(OPEN)[5])
+        self.clock(20000)
+        self.assertEqual(UTC+20123,self.lib.Host_EphUtc(self.now+123))
+        self.assertEqual(5,self.send(EPH,b'\x01'+struct.pack('<Q',0))[5])
+        self.assertEqual(UTC+20123,self.lib.Host_EphUtc(self.now+123))
+        self.lib.Host_Reset()
+        self.assertEqual(0,self.lib.Host_EphUtc(self.now))
+
     def test_legacy_protocol_is_not_advertised_or_dispatched(self):
         h=self.send(HELLO)
         bits=struct.unpack_from('<I',h,17)[0]

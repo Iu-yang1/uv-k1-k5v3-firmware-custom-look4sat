@@ -23,6 +23,7 @@ a.table(
         "CONFIG 4",
         "STATE A",
         "STATE B",
+        "EXTRA ASSETS",
         "EPHEMERIS A",
         "EPHEMERIS B",
         "FW0 ASSETS",
@@ -52,6 +53,7 @@ a.table(
         "Sonic 4K interop area",
         "Blank, all bytes FF",
         "L4E2 cached passes, 64 KB",
+        "5 asset sectors + 4 KB reserve",
     ],
 )
 a.table("T_HEADER_STATE", ["EMPTY", "BAD HEADER", "UNNAMED"])

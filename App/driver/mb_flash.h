@@ -143,7 +143,10 @@ uint8_t MB_SlotWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32_
 /* Logical continuation in the last full sector of each firmware slot. */
 #define MB_ASSET_TAIL_OFFSET    0x0001F000u
 #define MB_ASSET_TAIL_SIZE      0x00001000u
-#define MB_ASSET_CAPACITY       0x00005000u
+/* Second continuation: one sector per firmware slot, in the retired app range. */
+#define MB_ASSET_EXT_BASE       0x001A4000u
+#define MB_ASSET_EXT_SIZE       0x00001000u
+#define MB_ASSET_CAPACITY       0x00006000u
 #define MB_ASSET_HEADER_SIZE    32u             /* sizeof(fw_assets_header_t)       */
 
 uint8_t MB_AssetValidate(uint8_t slot, const uint8_t *build_id, uint32_t payload_size,
@@ -172,7 +175,7 @@ uint8_t MB_AssetWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32
 /*   0x000000  bank 0 config  (channels/settings)      ] per-bank             */
 /*   0x010000  calibration (512 B)                     ] shared               */
 /*   0x011000  boot logo (4 KiB)                       ] shared               */
-/*   0x016000  L4S cached ephemeris A/B (8 KiB)        ] shared               */
+/*   0x016000  legacy L4E1 / shared reserve (8 KiB)        ] shared               */
 /*   0x018000  RX/TX log (32 KiB)                      ] shared               */
 /*   0x020000  slot 0 firmware  (BACKUP, 128 KiB)      ] firmware-managed     */
 /*   0x040000  slot 1 firmware  (128 KiB)              ]                      */
@@ -185,7 +188,9 @@ uint8_t MB_AssetWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32
 /*   0x0F0000  bank 4 config  (64 KiB)                 ]                      */
 /*   0x100000  multiboot state A (4 KiB marker)        ] shared               */
 /*   0x101000  multiboot state B (4 KiB marker)        ] redundant            */
-/*   0x102000  84 overlay apps (672 KiB)                                          */
+/*   0x102000  81 overlay apps (648 KiB)                                          */
+/*   0x1A4000  extra asset sectors (5 x 4 KiB)                              */
+/*   0x1A9000  reserved (4 KiB)                                             */
 /*   0x1AA000  L4E2 bank A (64 KiB)                                         */
 /*   0x1BA000  L4E2 bank B (64 KiB)                                         */
 /*   0x1CA000  firmware assets, 16 KiB per firmware slot (5 x 16 KiB)         */

@@ -50,6 +50,7 @@ static uint8_t eph_call(uint8_t action,const uint8_t *p,size_t n){
     return q.result;
 }
 static uint8_t eph_command_host(const uint8_t *p,size_t n){
+    if(n&&p[0]==1)return eph_sync_clock(&eph,p,n,clock_ms);
     uint8_t result=eph_call(EPH_COMMAND,p,n);
     state.store_busy=eph_busy(&eph)||L4S_StoreBusy(L4S_GetStore())||L4S_MacrosBusy(L4S_GetMacros());
     if(state.store_busy)state.pair_ready=false;
@@ -185,6 +186,8 @@ EXPORT size_t Host_Encode(const uint8_t *body,size_t n,uint8_t *out) { return L4
 
 EXPORT void Host_TrackingView(unsigned page) { state.tracking_view=page%3; }
 
+EXPORT unsigned Host_EphInitialized(void){return eph.initialized;}
+EXPORT uint64_t Host_EphUtc(uint32_t now){uint64_t utc=0;L4S_EphClockRead(&eph.clock,now,&utc);return utc;}
 EXPORT void Host_EphClear(void){memset(nor,255,sizeof(nor));memset(&eph,0,sizeof(eph));}
 EXPORT void Host_EphForeign(unsigned bank){if(bank<2)nor[bank*L4S_EPH_BANK_SIZE+8192]=0;}
 EXPORT uint8_t Host_EphSelect(int direction){

@@ -5,7 +5,7 @@ from app_slots import HEADER, ERR_SLOT, scan_slots
 
 class SlotDiscoveryTest(unittest.TestCase):
     def test_old_and_new_capacity_with_holes(self):
-        for count in (64, 84, 100):
+        for count in (64, 81, 84, 100):
             def request(slot):
                 if slot >= count:
                     return ERR_SLOT, bytes(64)

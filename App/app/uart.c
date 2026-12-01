@@ -26,6 +26,7 @@
 #include "app/uart.h"
 #ifdef ENABLE_L4S_CONTROL
 #include "app/l4s_control.h"
+#include "app/l4s_io.h"
 static uint16_t l4s_command_size;
 #endif
 #ifdef ENABLE_AIRCOPY_UART
@@ -222,8 +223,14 @@ static UART_Command_t command;
 #ifdef ENABLE_USB
 static void SendReply_VCP(void *pReply, uint16_t Size)
 {
+#ifdef ENABLE_L4S_CONTROL
+    _Static_assert(MAX_REPLY_SIZE + sizeof(Header_t) + sizeof(Footer_t) <= L4S_USB_REPLY_MAX,
+                   "USB command reply exceeds shared buffer");
+    uint8_t VCP_ReplyBuf[MAX_REPLY_SIZE + sizeof(Header_t) + sizeof(Footer_t)];
+#else
     static uint8_t VCP_ReplyBuf[MAX_REPLY_SIZE + sizeof(Header_t) + sizeof(Footer_t)]
         __attribute__((aligned(4)));
+#endif
 
     // !!
     if (Size > MAX_REPLY_SIZE)
@@ -271,7 +278,11 @@ static void SendReply_VCP(void *pReply, uint16_t Size)
 
     // VCP_Send((uint8_t *)&Footer, sizeof(Footer));
 
+#ifdef ENABLE_L4S_CONTROL
+    cdc_acm_command_reply(VCP_ReplyBuf, sizeof(Header_t) + Size + sizeof(Footer_t));
+#else
     VCP_SendAsync(VCP_ReplyBuf, sizeof(Header_t) + Size + sizeof(Footer_t));
+#endif
 }
 #endif // ENABLE_USB
 

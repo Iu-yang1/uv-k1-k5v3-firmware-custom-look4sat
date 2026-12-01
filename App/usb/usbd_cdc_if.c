@@ -3,7 +3,8 @@
 #ifdef ENABLE_L4S_CONTROL
 #include "app/l4s_control.h"
 #include "app/l4s_io.h"
-static L4S_ReplyBuffer l4s_reply;
+/* Reuse the existing pre-overlay alignment gap; startup clears this section. */
+static L4S_ReplyBuffer l4s_reply USB_NOCACHE_RAM_SECTION __attribute__((aligned(4)));
 #endif
 
 /*!< endpoint address */
@@ -207,6 +208,11 @@ bool cdc_acm_l4s_reply(const uint8_t *buf, uint32_t size)
     if (ep_tx_busy_flag) return false;
     return L4S_SendReply(&l4s_reply,dtr_enable!=0,buf,size,submit_l4s_reply);
 }
+bool cdc_acm_command_reply(const uint8_t *buf, uint32_t size)
+{
+    if (ep_tx_busy_flag) return false;
+    return L4S_SendCommandReply(&l4s_reply,buf,size,submit_l4s_reply);
+}
 #endif
 
 void usbd_cdc_acm_set_dtr(uint8_t intf, bool dtr)
@@ -217,8 +223,9 @@ void usbd_cdc_acm_set_dtr(uint8_t intf, bool dtr)
         dtr_enable = 0;
         ep_tx_busy_flag = false;
 #ifdef ENABLE_L4S_CONTROL
-        /* A USB bus reset drops the endpoint transfer: do not carry a
-         * previously busy reply into the next HELLO/OPEN session. */
+        /* DTR may drop without a bus reset. Cancel before releasing the
+         * buffer, so a new command cannot overwrite an active transfer. */
+        usbd_ep_cancel_write(CDC_IN_EP);
         L4S_ReplyComplete(&l4s_reply);
         L4S_UsbLost();
 #endif
@@ -254,6 +261,9 @@ void cdc_acm_cancel_send(void)
     __disable_irq();
     usbd_ep_cancel_write(CDC_IN_EP);
     ep_tx_busy_flag = false;
+#ifdef ENABLE_L4S_CONTROL
+    L4S_ReplyComplete(&l4s_reply);
+#endif
     __set_PRIMASK(primask);
 }
 

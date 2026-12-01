@@ -37,6 +37,7 @@ void Host_StorageWrite(uint32_t address,const void *data,unsigned size) {
 }
 EXPORT void Host_IoReset(void) {memset(&writer,0,sizeof(writer));memset(record,0xff,sizeof(record));memset(satellite_records,0xff,sizeof(satellite_records));submit_result=0;submits=profile_writes=0;eager=corrupt=false;Host_StoreReset();Host_MacrosReset();}
 EXPORT bool Host_Send(const uint8_t *data,size_t size,bool dtr) {return L4S_SendReply(&writer,dtr,data,size,submit);}
+EXPORT bool Host_SendCommand(const uint8_t *data,size_t size) {return L4S_SendCommandReply(&writer,data,size,submit);}
 EXPORT void Host_SendResult(int result,bool immediate) {submit_result=result;eager=immediate;}
 EXPORT void Host_ReplyDone(void) {L4S_ReplyComplete(&writer);}
 EXPORT bool Host_ReplyBusy(void) {return writer.busy;}

@@ -111,6 +111,7 @@ void usbd_ep_cancel_write(const uint8_t ep);
 
 #ifdef ENABLE_L4S_CONTROL
 bool cdc_acm_l4s_reply(const uint8_t *buf, uint32_t size);
+bool cdc_acm_command_reply(const uint8_t *buf, uint32_t size);
 #endif
 
 #endif

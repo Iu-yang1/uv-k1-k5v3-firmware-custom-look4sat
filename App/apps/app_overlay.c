@@ -43,6 +43,7 @@
 #ifdef ENABLE_L4S_CONTROL
 #include "app/l4s_control.h"
 #include "app/cwkeyer.h"
+#include "app_banked.h"
 #define APP_RESIDENT_API_LEVEL APP_API_L4S
 #else
 #define APP_RESIDENT_API_LEVEL APP_API_UPSTREAM
@@ -113,7 +114,10 @@ _Static_assert(APP_SLOT_COUNT <= APP_SLOT_CEILING &&
 enum {
     APP_AVAILABLE_CAPS = APP_CAP_CFG_PROXY
 #ifdef ENABLE_L4S_CONTROL
-                       | APP_CAP_L4S
+                       | APP_CAP_L4S | APP_CAP_BANKED
+#ifdef ENABLE_OVERLAY_8K
+                       | APP_CAP_8K
+#endif
 #endif
 #ifdef ENABLE_FMRADIO
                        | APP_CAP_FM
@@ -1218,6 +1222,14 @@ static uint8_t app_read_validated_header(uint8_t slot, app_header_t *h)
         h->api_min > APP_RESIDENT_API_LEVEL)           return APP_ERR_ABI;
     if (!(h->flags & APP_FLAG_COMMITTED))     return APP_ERR_NOT_COMMITTED;
     if (h->required_caps & ~APP_AVAILABLE_CAPS) return APP_ERR_CAP;
+#ifdef ENABLE_L4S_CONTROL
+    if ((h->required_caps & APP_CAP_BANKED) &&
+        (h->api_min < 6u || !(h->required_caps & APP_CAP_L4S) ||
+         (h->required_caps & APP_CAP_CFG_PROXY) || (h->flags & APP_FLAG_SAVE_SCREEN)))
+        return APP_ERR_CAP;
+    if ((h->required_caps & APP_CAP_8K) && !(h->required_caps & APP_CAP_BANKED))
+        return APP_ERR_CAP;
+#endif
     if (h->code_size < 2u || h->code_size > APP_OVERLAY_MAX ||
         (uint32_t)h->entry_off > h->code_size - 2u ||   /* leave room for a 2-byte Thumb insn */
         (h->entry_off & 1u) != 0u ||                   /* entry must be Thumb-aligned (even) */
@@ -1259,6 +1271,7 @@ static void app_config_proxy_resolve(void)
         if (slot == app_state.run_slot ||
             app_read_validated_header(slot, &target) != APP_OK ||
             memcmp(target.name, proxy.target_name, APP_NAME_LEN) != 0 ||
+            (target.required_caps & APP_CAP_BANKED) ||
             proxy.target_offset > target.asset_size ||
             proxy.target_len > target.asset_size - proxy.target_offset)
             continue;
@@ -1467,8 +1480,59 @@ static void app_screen_save(uint32_t base, uint16_t asset_size, uint8_t *ws)
 static bool overlay_running;
 bool APP_OverlayRunning(void) { return overlay_running; }
 
-#define APP_TABLE_LEVEL APP_RESIDENT_API_LEVEL
+#ifdef ENABLE_L4S_CONTROL
+typedef struct {
+    uint32_t base;
+    uint16_t code_size,asset_size;
+} BankSource;
+typedef struct {
+    AppBankPackage package;
+    uint8_t next,length;
+    bool ready;
+    uint8_t message[APP_BANK_MESSAGE_MAX];
+} BankSession;
+static BankSession *bank_session;
+
+static bool bank_read(void *ctx,uint16_t offset,void *dst,uint16_t len)
+{
+    const BankSource *s=ctx;
+    if(offset>s->code_size+s->asset_size || len>s->code_size+s->asset_size-offset)
+        return false;
+    if(offset<s->code_size){
+        uint16_t n=s->code_size-offset;
+        if(n>len)n=len;
+        PY25Q16_ReadBufferSafe(s->base+APP_CODE_OFFSET+offset,dst,n);
+        offset+=n;len-=n;dst=(uint8_t *)dst+n;
+    }
+    if(len)PY25Q16_ReadBufferSafe(s->base+APP_ASSET_OFFSET+offset-s->code_size,dst,len);
+    return true;
+}
+static bool app_bank_switch(uint8_t index,const void *message,uint8_t length)
+{
+    BankSession *s=bank_session;
+    if(!s || index>=s->package.count || length>sizeof(s->message) ||
+       (length&&!message) || BK4819_IsGpioOutSet(BK4819_GPIO1_PIN29_PA_ENABLE))
+        return false;
+    if(length)memcpy(s->message,message,length);
+    s->length=length;s->next=index;s->ready=false;
+    return true;
+}
+static int app_bank_resume(void *message,uint8_t capacity)
+{
+    BankSession *s=bank_session;
+    if(!s || !s->ready)return -1;
+    if(message && capacity){
+        if(capacity>s->length)capacity=s->length;
+        memcpy(message,s->message,capacity);
+    }
+    s->ready=false;
+    return s->length;
+}
 #define APP_TABLE_SIZE sizeof(app_api_t)
+#else
+#define APP_TABLE_SIZE 412u
+#endif
+#define APP_TABLE_LEVEL APP_RESIDENT_API_LEVEL
 static const app_api_t app_api = {
 #include "app_api_prefix.inc"
     .mr                  = app_mr,
@@ -1476,6 +1540,8 @@ static const app_api_t app_api = {
     .gps_position        = app_gps_position,
 #ifdef ENABLE_L4S_CONTROL
     .l4s_request_page    = L4S_RequestPage,
+    .bank_switch         = app_bank_switch,
+    .bank_resume         = app_bank_resume,
 #endif
 };
 #undef APP_TABLE_LEVEL
@@ -1506,7 +1572,40 @@ static __attribute__((noinline)) void app_call_legacy_l4s(app_entry_t entry)
     legacy.tx_power = NULL;
     legacy.gps_position = NULL;
     legacy.l4s_request_page = NULL;
+    legacy.bank_switch = NULL;
+    legacy.bank_resume = NULL;
     entry(&legacy);
+}
+
+/* Only resident code executes between banks. */
+static __attribute__((noinline)) uint8_t app_run_banks(uint8_t slot,const app_header_t *h,uint8_t *ws)
+{
+    BankSource src={APP_SLOT_BASE(slot),h->code_size,h->asset_size};
+    BankSession session={.next=0xff};
+    const uint16_t limit=(h->required_caps & APP_CAP_8K)?8192u:4096u;
+    if(limit>PY25Q16_OVERLAY_WORKSPACE_SIZE ||
+       !APP_BankOpen(&session.package,bank_read,&src,h->code_size+h->asset_size,limit))
+        return APP_ERR_SIZE;
+    bank_session=&session;
+    uint8_t index=0,result=APP_OK;
+    for(;;){
+        AppBankDescriptor d;
+        if(!APP_BankLoad(&session.package,index,ws,&d) || MB_Crc32Bytes(ws,d.raw)!=d.crc){
+            result=APP_ERR_CRC;break;
+        }
+        __DSB();__ISB();
+        session.next=0xff;
+        app_entry_t bank_entry=(app_entry_t)(((uintptr_t)ws+d.entry)|1u);
+        bank_entry(&app_api);
+        if(session.next==0xff)break;
+        /* Do not pause a keyed RF stream while replacing its producer. */
+        if(BK4819_IsGpioOutSet(BK4819_GPIO1_PIN29_PA_ENABLE)){
+            result=APP_ERR_BUSY;break;
+        }
+        index=session.next;session.ready=true;
+    }
+    bank_session=NULL;
+    return result;
 }
 #endif
 
@@ -1536,6 +1635,7 @@ static void app_cfg_commit(uint8_t slot, const char *name)
         const uint8_t target_slot = app_state.cfg_target_slot;
         const uint32_t base = APP_SLOT_BASE(target_slot);
         if (app_read_validated_header(target_slot, &target) == APP_OK &&
+            !(target.required_caps & APP_CAP_BANKED) &&
             app_state.cfg_target_offset <= target.asset_size &&
             app_state.cfg_len <= target.asset_size - app_state.cfg_target_offset) {
             PY25Q16_ReadBuffer(base + APP_ASSET_OFFSET + app_state.cfg_target_offset,
@@ -1616,7 +1716,7 @@ static uint8_t app_launch(uint8_t slot)
     __ISB();
 
     app_state.run_slot   = slot;   /* for cfg_load / cfg_save / asset_read */
-    app_state.asset_size = h.asset_size;
+    app_state.asset_size = (h.required_caps & APP_CAP_BANKED) ? 0u : h.asset_size;
     app_state.cfg_len    = 0;
     app_config_proxy_resolve();
     app_rng_mix();
@@ -1677,7 +1777,9 @@ static uint8_t app_launch(uint8_t slot)
 #endif
     overlay_running = true;
 #ifdef ENABLE_L4S_CONTROL
-    if (h.api_min == 4u && (h.required_caps & APP_CAP_L4S))
+    if (h.required_caps & APP_CAP_BANKED)
+        rc=app_run_banks(slot,&h,ws);
+    else if (h.api_min == 4u && (h.required_caps & APP_CAP_L4S))
         app_call_legacy_l4s(entry);
     else
         entry(&app_api);
@@ -1735,7 +1837,7 @@ static uint8_t app_launch(uint8_t slot)
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
     RXTX_LOG_Resume();
 #endif
-    return APP_OK;
+    return rc;
 }
 
 bool APP_WaitKeyRelease(void)
@@ -1879,7 +1981,7 @@ uint8_t APP_ResumeOverlay(void)
     const bool valid = app_read_validated_header(slot, &h) == APP_OK;
     if (valid) {
         app_state.run_slot   = slot;
-        app_state.asset_size = h.asset_size;
+        app_state.asset_size = (h.required_caps & APP_CAP_BANKED) ? 0u : h.asset_size;
         app_config_proxy_resolve();
         PY25Q16_InvalidateCache();
         app_cfg_commit(slot, h.name);

@@ -57,9 +57,9 @@
  *      tx_power (the PA setting of the app's own transmissions);
  *      gps_position: fresh position supplied by a connected K5Viewer host */
 #define APP_ABI_MAJOR  1u
-#define APP_API_LEVEL  5u
+#define APP_API_LEVEL  6u
 #define APP_API_UPSTREAM 4u
-#define APP_API_L4S 5u
+#define APP_API_L4S 6u
 
 /* App name length in app_header_t, the name handoff() takes (API level 3). */
 #define APP_NAME_LEN    16
@@ -536,6 +536,13 @@ typedef struct app_api {
     /* API level 5: native Look4Sat/CW page launcher. */
     bool     (*l4s_request_page)(uint8_t page);
 
+    /* API 6 / APP_CAP_BANKED: request another independently linked bank and
+     * return from app_main. The loader replaces current code only after return.
+     * bank_resume copies a message, consumes it, and returns its full length;
+     * -1 means no message. No pointer into the replaced bank is retained. */
+    bool     (*bank_switch)(uint8_t bank,const void *message,uint8_t length);
+    int      (*bank_resume)(void *message,uint8_t capacity);
+
 } app_api_t;
 
 /* Serial ports and serial_ctl state bits (API level 3). */
@@ -561,7 +568,9 @@ _Static_assert(offsetof(app_api_t, handoff) == 356u &&
                offsetof(app_api_t, gps_position) == 404u &&
                offsetof(app_api_t, legacy_l4s_request_page) == 396u &&
                offsetof(app_api_t, l4s_request_page) == 408u &&
-               sizeof(app_api_t) == 412u,
+               offsetof(app_api_t, bank_switch) == 412u &&
+               offsetof(app_api_t, bank_resume) == 416u &&
+               sizeof(app_api_t) == 420u,
                "app_api_t is append-only: every edition shares this layout");
 
 /* Wrap-safe modular ordering for deadlines less than half a cycle-counter

@@ -129,6 +129,8 @@
  * USB-C port; serial_ctl tells which ports this firmware has (APP_SERIAL_OK). */
 #define APP_CAP_SERIAL        0x00000040u
 #define APP_CAP_L4S           0x00000080u
+#define APP_CAP_BANKED        0x00000100u /* FBK1 package and API level 6 */
+#define APP_CAP_8K            0x00000200u /* bank may execute up to 8192 B */
 
 /* Aligned RAM objects; app_overlay.c pins every serialized field offset. */
 typedef struct {

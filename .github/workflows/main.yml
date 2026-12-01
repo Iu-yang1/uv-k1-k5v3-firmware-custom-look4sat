@@ -23,7 +23,7 @@ jobs:
     - name: Build firmware and overlays
       run: |
         chmod +x compile-firmware.sh compile-app.sh
-        for preset in Custom Fusion Service Transfer FieldOps Labs Max L4S; do
+        for preset in Custom Fusion Service Transfer FieldOps Labs Max L4S L4S8K; do
           ./compile-firmware.sh "$preset"
         done
         ./compile-app.sh All

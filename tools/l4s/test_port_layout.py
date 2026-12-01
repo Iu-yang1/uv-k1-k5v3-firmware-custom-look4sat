@@ -29,7 +29,9 @@ class PortLayoutTest(unittest.TestCase):
         api=(ROOT/'App/apps/app_api.h').read_text(encoding='utf-8')
         for field, offset in (('mr',396), ('legacy_l4s_request_page',396), ('tx_power',400), ('gps_position',404), ('l4s_request_page',408)):
             self.assertIn(f'offsetof(app_api_t, {field}) == {offset}u',api)
-        self.assertIn('sizeof(app_api_t) == 412u',api)
+        self.assertIn('offsetof(app_api_t, bank_switch) == 412u',api)
+        self.assertIn('offsetof(app_api_t, bank_resume) == 416u',api)
+        self.assertIn('sizeof(app_api_t) == 420u',api)
         loader=(ROOT/'App/apps/app_overlay.c').read_text(encoding='utf-8')
         self.assertIn('h->api_min == 3u && (h->required_caps & APP_CAP_SERIAL)',loader)
         self.assertIn('memcmp(h->name, "Look4Sat", 9)',loader)

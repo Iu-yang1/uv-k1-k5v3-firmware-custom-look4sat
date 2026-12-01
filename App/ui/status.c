@@ -66,9 +66,9 @@ static void convertTime(uint8_t *line, uint8_t type)
 #endif
 
 #if defined(ENABLE_FEAT_F4HWN_FOXHUNT) || defined(ENABLE_FEAT_F4HWN_BEACON) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
-void UI_DrawStatusBattery(uint8_t *line, char *str)
+void UI_DrawStatusBattery(uint8_t *line, char *str, size_t size)
 #else
-static __attribute__((always_inline)) inline void UI_DrawStatusBattery(uint8_t *line, char *str)
+static __attribute__((always_inline)) inline void UI_DrawStatusBattery(uint8_t *line, char *str, size_t size)
 #endif
 {
     unsigned int x = LCD_WIDTH - sizeof(BITMAP_BatteryLevel1);
@@ -77,9 +77,9 @@ static __attribute__((always_inline)) inline void UI_DrawStatusBattery(uint8_t *
 
     if (gSetting_battery_text == 1) {
         const uint16_t voltage = MIN(gBatteryVoltageAverage, 999);
-        snprintf(str, 8u, "%u.%02u", voltage / 100, voltage % 100);
+        snprintf(str, size, "%u.%02u", voltage / 100, voltage % 100);
     } else if (gSetting_battery_text == 2) {
-        snprintf(str, 8u, "%02u%%", BATTERY_VoltsToPercent(gBatteryVoltageAverage));
+        snprintf(str, size, "%02u%%", BATTERY_VoltsToPercent(gBatteryVoltageAverage));
     } else {
         return;
     }
@@ -388,7 +388,7 @@ void UI_DisplayStatus()
         FW_ASSETS_Read(src, line + x + 1, size);
     }
 
-    UI_DrawStatusBattery(line, str);
+    UI_DrawStatusBattery(line, str, sizeof(str));
 
 #ifdef ENABLE_FEAT_F4HWN_MENU_CAT
     if (gScreenToDisplay == DISPLAY_MENU) {

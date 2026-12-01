@@ -1065,7 +1065,7 @@ static uint32_t app_cycles_48mhz(void)
 static void app_draw_battery(void)
 {
     char t[8];
-    UI_DrawStatusBattery(gStatusLine, t);
+    UI_DrawStatusBattery(gStatusLine, t, sizeof(t));
 }
 static void app_battery_sample(void)
 {

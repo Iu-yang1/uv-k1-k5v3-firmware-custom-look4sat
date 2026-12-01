@@ -410,19 +410,21 @@ static void CMD_0514(uint32_t Port, const uint8_t *pBuffer)
 {
     const CMD_0514_t *pCmd = (const CMD_0514_t *)pBuffer;
 
-    if(0) {}
-#if defined(ENABLE_UART)
-    else if (Port == UART_PORT_UART)
+    switch (Port)
     {
+#if defined(ENABLE_UART)
+    case UART_PORT_UART:
         UART_Timestamp = pCmd->Timestamp;
-    }
+        break;
 #endif
 #if defined(ENABLE_USB)
-    else if (Port == UART_PORT_VCP)
-    {
+    case UART_PORT_VCP:
         VCP_Timestamp = pCmd->Timestamp;
-    }
+        break;
 #endif
+    default:
+        break;
+    }
 
 #ifdef ENABLE_FMRADIO_EMBEDDED
     gFmRadioCountdown_500ms = fm_radio_countdown_500ms;
@@ -445,21 +447,19 @@ static void CMD_051B(uint32_t Port, const uint8_t *pBuffer)
 
     uint32_t Timestamp = 0;
 
-    if(0) {}
-#if defined(ENABLE_UART)
-    else if (Port == UART_PORT_UART)
+    switch (Port)
     {
+#if defined(ENABLE_UART)
+    case UART_PORT_UART:
         Timestamp = UART_Timestamp;
-    }
+        break;
 #endif
 #if defined(ENABLE_USB)
-    else if (Port == UART_PORT_VCP)
-    {
+    case UART_PORT_VCP:
         Timestamp = VCP_Timestamp;
-    }
+        break;
 #endif
-    else
-    {
+    default:
         return;
     }
 
@@ -511,21 +511,19 @@ static void CMD_051D(uint32_t Port, const uint8_t *pBuffer)
     if (pCmd->Header.Size < 8u + pCmd->Size)
         return;
 
-    if(0) {}
-#if defined(ENABLE_UART)
-    else if (Port == UART_PORT_UART)
+    switch (Port)
     {
+#if defined(ENABLE_UART)
+    case UART_PORT_UART:
         Timestamp = UART_Timestamp;
-    }
+        break;
 #endif
 #if defined(ENABLE_USB)
-    else if (Port == UART_PORT_VCP)
-    {
+    case UART_PORT_VCP:
         Timestamp = VCP_Timestamp;
-    }
+        break;
 #endif
-    else
-    {
+    default:
         return;
     }
 
@@ -678,19 +676,21 @@ static void CMD_052F(uint32_t Port, const uint8_t *pBuffer)
 
     gSerialConfigCountDown_500ms = 12; // 6 sec
 
-    if(0) {}
-#if defined(ENABLE_UART)
-    else if (Port == UART_PORT_UART)
+    switch (Port)
     {
+#if defined(ENABLE_UART)
+    case UART_PORT_UART:
         UART_Timestamp = pCmd->Timestamp;
-    }
+        break;
 #endif
 #if defined(ENABLE_USB)
-    else if (Port == UART_PORT_VCP)
-    {
+    case UART_PORT_VCP:
         VCP_Timestamp = pCmd->Timestamp;
-    }
+        break;
 #endif
+    default:
+        break;
+    }
 
     // Backlight left untouched: a serial session is neutral, so the normal BLTime
     // inactivity countdown keeps running from the last keypress (no forced turn-off).
@@ -750,29 +750,27 @@ bool UART_IsCommandAvailable(uint32_t Port)
     uint16_t *pReadPointer;
     UART_Command_t *pUART_Command;
 
-    if(0){}
-#if defined(ENABLE_UART)
-    else if (Port == UART_PORT_UART)
+    switch (Port)
     {
+#if defined(ENABLE_UART)
+    case UART_PORT_UART:
         DmaLength = sizeof(UART_DMA_Buffer) - LL_DMA_GetDataLength(DMA1, DMA_CHANNEL);
         ReadBuf = UART_DMA_Buffer;
         ReadBufSize = sizeof(UART_DMA_Buffer);
         pReadPointer = &gUART_WriteIndex;
         pUART_Command = &UART_Command;
-    }
+        break;
 #endif
 #if defined(ENABLE_USB)
-    else if (Port == UART_PORT_VCP)
-    {
+    case UART_PORT_VCP:
         DmaLength = VCP_RxBufPointer;
         ReadBuf = VCP_RxBuf;
         ReadBufSize = sizeof(VCP_RxBuf);
         pReadPointer = &VCP_ReadIndex;
         pUART_Command = &VCP_Command;
-    }
+        break;
 #endif
-    else
-    {
+    default:
         return false;
     }
 
@@ -923,21 +921,19 @@ void UART_HandleCommand(uint32_t Port)
 {
     UART_Command_t *pUART_Command;
 
-    if (0) {}
-#if defined(ENABLE_UART)
-    else if (Port == UART_PORT_UART)
+    switch (Port)
     {
+#if defined(ENABLE_UART)
+    case UART_PORT_UART:
         pUART_Command = &UART_Command;
-    }
+        break;
 #endif
 #if defined(ENABLE_USB)
-    else if (Port == UART_PORT_VCP)
-    {
+    case UART_PORT_VCP:
         pUART_Command = &VCP_Command;
-    }
+        break;
 #endif
-    else
-    {
+    default:
         return;
     }
 

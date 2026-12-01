@@ -34,12 +34,12 @@ import sys
 import zlib
 from pathlib import Path
 
-PACK_MAGIC = 0x31415746      # "FWA1"
+PACK_MAGIC = 0x31415746  # "FWA1"
 PACK_VERSION = 1
 PACK_HEADER_SIZE = 32
-TRAILER_MAGIC = 0x54415746   # "FWAT"
-ZONE_SIZE = 0x4000           # MB_ASSET_SLOT_SIZE
-IMAGE_MAX = 0x1D800          # MB_INT_APP_SIZE
+TRAILER_MAGIC = 0x54415746  # "FWAT"
+ZONE_SIZE = 0x4000  # MB_ASSET_SLOT_SIZE
+IMAGE_MAX = 0x1D800  # MB_INT_APP_SIZE
 BUILD_ID_LEN = 16
 NT_GNU_BUILD_ID = 3
 
@@ -47,20 +47,20 @@ NT_GNU_BUILD_ID = 3
 def read_sections(elf: bytes) -> dict[str, bytes]:
     if elf[:4] != b"\x7fELF" or elf[4] != 1 or elf[5] != 1:
         raise ValueError("not a little-endian ELF32 file")
-    e_shoff, = struct.unpack_from("<I", elf, 0x20)
+    (e_shoff,) = struct.unpack_from("<I", elf, 0x20)
     e_shentsize, e_shnum, e_shstrndx = struct.unpack_from("<HHH", elf, 0x2E)
     headers = []
     for i in range(e_shnum):
         sh = struct.unpack_from("<IIIIIIIIII", elf, e_shoff + i * e_shentsize)
         headers.append(sh)
     strtab = headers[e_shstrndx]
-    names = elf[strtab[4]:strtab[4] + strtab[5]]
+    names = elf[strtab[4] : strtab[4] + strtab[5]]
     sections = {}
     for sh_name, sh_type, _flags, _addr, sh_offset, sh_size, *_ in headers:
-        name = names[sh_name:names.index(b"\0", sh_name)].decode()
-        if sh_type == 8:         # SHT_NOBITS
+        name = names[sh_name : names.index(b"\0", sh_name)].decode()
+        if sh_type == 8:  # SHT_NOBITS
             continue
-        sections[name] = elf[sh_offset:sh_offset + sh_size]
+        sections[name] = elf[sh_offset : sh_offset + sh_size]
     return sections
 
 
@@ -71,8 +71,10 @@ def build_id(note: bytes) -> bytes:
     if namesz != 4 or note[12:16] != b"GNU\0" or note_type != NT_GNU_BUILD_ID:
         raise ValueError("unexpected .note.gnu.build-id layout")
     if descsz != BUILD_ID_LEN:
-        raise ValueError(f"build-id is {descsz} bytes, firmware expects {BUILD_ID_LEN} (MD5)")
-    return note[16:16 + descsz]
+        raise ValueError(
+            f"build-id is {descsz} bytes, firmware expects {BUILD_ID_LEN} (MD5)"
+        )
+    return note[16 : 16 + descsz]
 
 
 def main() -> int:
@@ -88,7 +90,9 @@ def main() -> int:
     if not payload:
         raise ValueError("the ELF has no .fw_assets payload")
     if PACK_HEADER_SIZE + len(payload) > ZONE_SIZE:
-        raise ValueError(f"asset pack is {PACK_HEADER_SIZE + len(payload)} bytes, zone is {ZONE_SIZE}")
+        raise ValueError(
+            f"asset pack is {PACK_HEADER_SIZE + len(payload)} bytes, zone is {ZONE_SIZE}"
+        )
 
     image = args.image.read_bytes()
     if not image or len(image) > IMAGE_MAX:
@@ -114,8 +118,10 @@ def main() -> int:
 
     args.pack.write_bytes(pack)
     args.out.write_bytes(image + pack + trailer)
-    print(f"Firmware image {len(image)} B, asset pack {len(pack)} B "
-          f"({ZONE_SIZE - len(pack)} B free in the zone)")
+    print(
+        f"Firmware image {len(image)} B, asset pack {len(pack)} B "
+        f"({ZONE_SIZE - len(pack)} B free in the zone)"
+    )
     return 0
 
 

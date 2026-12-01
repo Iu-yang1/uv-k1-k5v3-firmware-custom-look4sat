@@ -34,7 +34,7 @@ void UI_DisplayScanner(void)
         UI_LoadText(String, sizeof(String), UI_TEXT_SCANNER_SAVE_PROMPT);
     } else if (gScannerSaveState == SCAN_SAVE_CHAN_SEL) {
         UI_LoadText(String, sizeof(String), UI_TEXT_SCANNER_SAVE_PREFIX);
-        UI_GenerateChannelStringEx(String + 5, gShowChPrefix, gScanChannel);
+        UI_GenerateChannelStringEx(String + 5, sizeof(String) - 5u, gShowChPrefix, gScanChannel);
     } else if ((gScanCssState < SCAN_CSS_STATE_FOUND) && ((gScanProgressIndicator & 1u) != 0)) {
         String[0] = '\0';
     } else if (gScanCssState == SCAN_CSS_STATE_OFF) {

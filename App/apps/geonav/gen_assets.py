@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """GeoNav UI, APRS TX profile proxy, latitude cosine table and the bitmaps of
 the azimuth dial and the message icon."""
+
 import math
 import os
 import struct
@@ -9,8 +10,8 @@ import sys
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
-from app_assets import Assets, cdefine
 from af_lcd import BOLD, TINY
+from app_assets import Assets, cdefine
 
 PROXY_MAGIC = cdefine("app_config_proxy.h", "APP_CONFIG_PROXY_MAGIC")
 PROFILE_MAGIC = cdefine("aprs_profile.h", "APRS_PROFILE_MAGIC")
@@ -19,8 +20,9 @@ TARGET = b"APRS TX"
 
 # GeoNav only reads the profile header through the configuration proxy. The
 # comment and callsign stay private to APRS TX/APRS Edit.
-proxy = struct.pack("<I16sHBBI", PROXY_MAGIC, TARGET.ljust(16, b"\0"),
-                    0, PROFILE_HEAD, 0, PROFILE_MAGIC)
+proxy = struct.pack(
+    "<I16sHBBI", PROXY_MAGIC, TARGET.ljust(16, b"\0"), 0, PROFILE_HEAD, 0, PROFILE_MAGIC
+)
 if len(proxy) != 28:
     raise ValueError("configuration proxy descriptor layout changed")
 
@@ -28,7 +30,7 @@ TITLE = "GEONAV"
 UI = [
     ("T_TITLE", TITLE),
     ("T_NO_TARGET", "NO TARGET"),
-    ("T_OPEN_SOURCE", "From Sonde/APRS RX"),   # 18 normal-font chars: the full width
+    ("T_OPEN_SOURCE", "From Sonde/APRS RX"),  # 18 normal-font chars: the full width
     ("T_QTH_MISSING", "QTH NOT SET"),
     ("T_USE_APRS_EDIT", "Set in APRS Edit"),
     ("T_NEED_APRS_TX", "APRS TX required"),
@@ -46,8 +48,8 @@ UI = [
 # left of the frame buffer, then draws the azimuth and the target over it.
 # LCD pixels are taller than wide (5:6), so every vertical radius is scaled
 # by Y_NUM / Y_DEN to keep the dial round on the glass.
-DIAL_R = 27                    # horizontal radius; the centre is (DIAL_R, DIAL_R)
-DIAL_RING = 12                 # range ring radius: the 1-2-5 scale step
+DIAL_R = 27  # horizontal radius; the centre is (DIAL_R, DIAL_R)
+DIAL_RING = 12  # range ring radius: the 1-2-5 scale step
 DIAL_W = 2 * DIAL_R + 1
 DIAL_PAGES = 7
 Y_NUM, Y_DEN = 5, 6
@@ -79,8 +81,12 @@ def circle(px, cx, cy, r, dotted=False):
     """Midpoint ellipse of horizontal radius r, vertical r * Y_NUM / Y_DEN."""
     rx, ry = r, round(r * Y_NUM / Y_DEN)
     pts = set()
+
     def quad(x, y):
-        pts.update(((cx + x, cy + y), (cx - x, cy + y), (cx + x, cy - y), (cx - x, cy - y)))
+        pts.update(
+            ((cx + x, cy + y), (cx - x, cy + y), (cx + x, cy - y), (cx - x, cy - y))
+        )
+
     x, y = 0, ry
     d1 = ry * ry - rx * rx * ry + rx * rx / 4
     while ry * ry * x < rx * rx * y:
@@ -144,7 +150,7 @@ def dial():
     for k, ch in ((0, "N"), (90, "E"), (180, "S"), (270, "W")):
         x, y = along(k, 10)
         tiny(px, ch, round(x) - 1, round(y) - 2)
-    for y in range(c - ry):                # north index, a filled triangle
+    for y in range(c - ry):  # north index, a filled triangle
         px.update((x, y) for x in range(c - y * 3 // 4, c + y * 3 // 4 + 1))
     circle(px, c, c, DIAL_RING, dotted=True)
     return pages(px, DIAL_W, DIAL_PAGES)
@@ -177,11 +183,29 @@ for name, value in UI:
     ui_size += len(value) + 1 + pad
 a.const("UI_SIZE", ui_size)
 a.const("T_TITLE_CHARS", len(TITLE))
-a.table("T_DIR", ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
-                  "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"],
-        stride=4)
-a.u16("COS_Q1000", [round(1000.0 * math.cos(math.radians(deg)))
-                      for deg in range(91)])
+a.table(
+    "T_DIR",
+    [
+        "N",
+        "NNE",
+        "NE",
+        "ENE",
+        "E",
+        "ESE",
+        "SE",
+        "SSE",
+        "S",
+        "SSW",
+        "SW",
+        "WSW",
+        "W",
+        "WNW",
+        "NW",
+        "NNW",
+    ],
+    stride=4,
+)
+a.u16("COS_Q1000", [round(1000.0 * math.cos(math.radians(deg))) for deg in range(91)])
 a.raw("DIAL", dial())
 a.const("DIAL_R", DIAL_R)
 a.const("DIAL_RING", DIAL_RING)

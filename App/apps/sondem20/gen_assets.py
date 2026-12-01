@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-import math, os, sys
+import math
+import os
+import sys
+
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
@@ -7,19 +10,19 @@ from app_assets import Assets
 
 TITLE = "Sonde M20"
 UI = [
-    ("T_TITLE",  TITLE),
-    ("T_NOPOS",  "no position"),
-    ("T_ALT",    "ALT "),
-    ("T_M",      "m"),
-    ("T_TEMP",   "T "),
-    ("T_C",      "C "),
-    ("T_RH",     "RH "),
-    ("T_FRAME",  "FRAME "),
+    ("T_TITLE", TITLE),
+    ("T_NOPOS", "no position"),
+    ("T_ALT", "ALT "),
+    ("T_M", "m"),
+    ("T_TEMP", "T "),
+    ("T_C", "C "),
+    ("T_RH", "RH "),
+    ("T_FRAME", "FRAME "),
     ("T_VS", " VS"),
     ("T_HS", "HS "),
     ("T_HDG", "m/s HDG "),
-    ("T_DBM",    "dBm"),
-    ("T_KHZ",    "kHz"),
+    ("T_DBM", "dBm"),
+    ("T_KHZ", "kHz"),
 ]
 a = Assets("SONDE_M20")
 ui_size = 0
@@ -29,12 +32,12 @@ for name, s in UI:
     ui_size += len(s) + 1 + pad
 a.const("UI_SIZE", ui_size)
 a.const("T_TITLE_CHARS", len(TITLE))
-SIGNAL = [0x08, 0x1c, 0x1c, 0x08, 0x00, 0x22, 0x1c, 0x41, 0x22, 0x1c]
-SPK = [0x1c, 0x1c, 0x3e, 0x7f, 0x00, 0x22, 0x1c, 0x41, 0x22, 0x1c]
+SIGNAL = [0x08, 0x1C, 0x1C, 0x08, 0x00, 0x22, 0x1C, 0x41, 0x22, 0x1C]
+SPK = [0x1C, 0x1C, 0x3E, 0x7F, 0x00, 0x22, 0x1C, 0x41, 0x22, 0x1C]
 a.u8("BMP_SIGNAL", SIGNAL)
 a.u8("BMP_SPK", SPK)
-a.u8("BMP_F", [0x3e, 0x7f, 0x41, 0x75, 0x75, 0x75, 0x7d, 0x7f, 0x3e, 0x00])
-a.const("ICON_W", 10)        # every status icon: F and speaker share one read
+a.u8("BMP_F", [0x3E, 0x7F, 0x41, 0x75, 0x75, 0x75, 0x7D, 0x7F, 0x3E, 0x00])
+a.const("ICON_W", 10)  # every status icon: F and speaker share one read
 a.u16("ATT_REG13", [0x03DF, 0x03DD, 0x03DB, 0x03D9, 0x0379, 0x0139])
 a.const("ATT_COUNT", 6)
 # Footer labels, one NUL-padded record per attenuation step (ATT_REG13 order).
@@ -42,8 +45,12 @@ ATT_REC = 16
 ATT_LBL = ["ATT 0dB", "ATT 6dB", "ATT 15dB", "ATT 27dB", "ATT BYP", "ATT BYP+"]
 # Each record: the x that right-aligns the label (3x5 font, 4 px a char),
 # then the NUL-padded text.
-a.raw("ATT_LBL", b"".join((bytes([128 - 4 * len(s)]) + s.encode()).ljust(ATT_REC, b"\0")
-                          for s in ATT_LBL))
+a.raw(
+    "ATT_LBL",
+    b"".join(
+        (bytes([128 - 4 * len(s)]) + s.encode()).ljust(ATT_REC, b"\0") for s in ATT_LBL
+    ),
+)
 a.const("ATT_REC", ATT_REC)
 
 # M20 main thermistor (auto_rx m20mod get_Temp): ADC12 of a divider per range,
@@ -56,7 +63,7 @@ T_MIN, T_STEP, T_N = -120, 5, 37
 
 def t_of_r(r):
     l = math.log(r)
-    return 1.0 / (SH[0] + SH[1] * l + SH[2] * l * l + SH[3] * l ** 3) - 273.15
+    return 1.0 / (SH[0] + SH[1] * l + SH[2] * l * l + SH[3] * l**3) - 273.15
 
 
 def r_of_t(t):

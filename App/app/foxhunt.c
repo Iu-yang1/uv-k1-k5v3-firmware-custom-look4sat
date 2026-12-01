@@ -465,7 +465,7 @@ static void FOXHUNT_BeaconChrome(void)
     UI_DisplayClear();
     UI_StatusClear();
     GUI_DisplaySmallestInverse("BEACON", 2, 0, true, true, 26);
-    UI_DrawStatusBattery(gStatusLine, str);
+    UI_DrawStatusBattery(gStatusLine, str, sizeof(str));
     FOXHUNT_DrawFKey();
     FOXHUNT_DrawFreqBR(gTxVfo->pTX->Frequency);
 }
@@ -483,7 +483,7 @@ static void FOXHUNT_Draw(void)
     GUI_DisplaySmallestInverse("FOX HUNT", 2, 0, true, true, 34);
 
     // Battery (icon + optional percentage/voltage) top-right, as on the main screens.
-    UI_DrawStatusBattery(gStatusLine, str);
+    UI_DrawStatusBattery(gStatusLine, str, sizeof(str));
     FOXHUNT_DrawFKey();
 
     // Gauge-mode icon (2 key), between the label and the audio icon: ascending

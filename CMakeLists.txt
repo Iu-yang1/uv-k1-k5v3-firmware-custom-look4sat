@@ -123,7 +123,7 @@ if(ENABLE_L4S_CONTROL AND ENABLE_FEAT_F4HWN_FW_ASSETS AND ENABLE_FEAT_F4HWN_OVER
                 --out "${L4S_RENDER_GENERATED}"
         DEPENDS tools/l4s/build-render-banks.py App/ui/l4s_render_bank.c
                 App/ui/l4s_render_bank.ld App/ui/l4s_render.inc App/ui/l4s_render.h
-                App/app/l4s_menu_value.inc App/app/l4s_menu_key.inc
+                App/app/l4s_menu_value.inc App/app/l4s_menu_key.inc App/app/l4s_operator.h App/app/l4s_operator.inc
                 App/ui/menu_value_bank.c App/ui/menu_value.h App/ui/menu_value.inc
                 App/ui/menu_layout_bank.c App/ui/menu_layout.h App/ui/menu_layout.inc
                 App/app/l4s_ephemeris_bank.c App/app/l4s_ephemeris.h App/app/l4s_ephemeris.inc

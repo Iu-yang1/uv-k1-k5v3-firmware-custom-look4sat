@@ -4,13 +4,17 @@
 #include "l4s_rssi.h"
 #include "l4s_io.h"
 #include "l4s_eph_runtime.h"
+#include "l4s_operator.h"
+#include "ui/l4s_render.h"
 #ifdef ENABLE_L4S_RENDER_BANKS
 #include "fw_code.h"
 extern const FW_CodeImage l4s_ephemeris_image,l4s_ephemeris_tracking_image;
+extern const FW_CodeImage l4s_render_images[L4S_RENDER_COUNT];
 #else
 #include "l4s_ephemeris.c"
 #include "l4s_eph_store.c"
 #include "l4s_ephemeris.inc"
+#include "l4s_operator.inc"
 #endif
 #include "app/app.h"
 #include "app/chFrScanner.h"
@@ -635,36 +639,44 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
             return true;
         }
         if(key==KEY_SIDE1){if(!state.tx_window_open&&can_retune()){if(pressed){gMonitor=true;APP_StartListening(FUNCTION_MONITOR);}else setup_receive();}return true;}
-        if(pressed&&!held&&key>=KEY_1&&key<=KEY_4&&state.tx_mode==L4S_CW_MODE){
+        if(pressed&&!held&&key>=KEY_1&&key<=KEY_4&&state.tx_mode==L4S_CW_MODE&&
+            (state.tracking_view==L4S_VIEW_VFO||(state.tracking_view==L4S_VIEW_CW&&state.cw_source!=11))){
             uint8_t text[L4S_MACRO_TEXT];uint8_t n=L4S_MacrosRead(&macros,key-KEY_1,text);
             state.error=n?L4S_LocalCw(&state,text,n,millis()):L4S_NOT_READY;
             if(state.error==L4S_ACCEPTED)state.error=0;
             gUpdateDisplay=true;return true;
         }
-        if(pressed && state.local_tracking && state.tracking_view==2 &&
-           (key==KEY_UP||key==KEY_DOWN||key==KEY_F||key==KEY_STAR||key==KEY_0||key==KEY_9)){
-            if(!held||key==KEY_UP||key==KEY_DOWN){
-                int direction=key==KEY_UP?1:key==KEY_DOWN?-1:key==KEY_F?EPH_DIAL_MODE:
-                    key==KEY_STAR?EPH_DIAL_LOW:key==KEY_0?EPH_DIAL_HIGH:EPH_DIAL_SCAN;
-                uint8_t result=eph_call(EPH_TUNE,NULL,0,direction);
-                state.error=result;
-                last_eph_tick=millis()-250;gUpdateDisplay=true;
+        if(pressed){
+            L4S_OperatorCall q={.action=3,.state=&state,.now=millis(),.key=key,.held=held};
+#ifdef ENABLE_L4S_RENDER_BANKS
+            if(!FW_CODE_Run(&l4s_render_images[L4S_RENDER_STORAGE],&q))return true;
+#else
+            operator_key(&q);
+#endif
+            if(q.result==OP_DIAL){
+                state.error=eph_call(EPH_TUNE,NULL,0,q.argument);
+                if(!state.error&&q.argument==EPH_DIAL_DIRECT)state.tracking_view=L4S_VIEW_DIAL;
+                last_eph_tick=millis()-250;
+            }else if(q.result==OP_TEXT){
+                uint8_t result=L4S_LocalCw(&state,(const uint8_t *)state.cw_text,state.text_len,millis());
+                if(result==L4S_ACCEPTED){state.text_len=0;state.cw_text[0]=0;}
+            }else if(q.result==OP_STOP)L4S_StopTx(&state,L4S_CANCELLED);
+            else if(q.result==OP_INPUT){
+                /* Physical key mode activation is performed by the NR7Y adapter. */
+                state.cw_source=state.cw_source==11?0:11;state.text_key=255;
+            }else{
+                uint8_t shortcut=q.result==OP_MENU?0:q.result==OP_CW_MENU?6:q.result==OP_CAL?10:
+                    q.result==OP_NONE?L4S_ShortcutMenuIndex(key):255;
+                if(!held&&shortcut!=255&&state.mode_ready){
+                    menu=(L4S_MenuState){.draft=state.settings,.open=true,.arm_next=state.arm_next,.step_hz=state.step_hz,
+                        .correction_step_hz=state.correction_step_hz,.index=shortcut,.cw_only=q.result==OP_CW_MENU};
+                    state.menu_open=true;
+                }else if(q.result==OP_NONE)goto fallback_key;
             }
-            return true;
-        }
-        uint8_t shortcut=key==KEY_8?6:L4S_ShortcutMenuIndex(key);
-        if(pressed&&!held&&shortcut!=255&&state.mode_ready){
-            menu=(L4S_MenuState){.draft=state.settings,.open=true,.arm_next=state.arm_next,.step_hz=state.step_hz,
-                .correction_step_hz=state.correction_step_hz,.index=shortcut,.cw_only=key==KEY_8};
-            state.menu_open=true;gUpdateDisplay=true;return true;
-        }
-        if (key==KEY_MENU && pressed) {
-            if(!state.mode_ready){gUpdateDisplay=true;return true;}
-            menu=(L4S_MenuState){.draft=state.settings,.open=true,.arm_next=state.arm_next,.step_hz=state.step_hz,
-                .correction_step_hz=state.correction_step_hz};
-            state.menu_open=true;gUpdateDisplay=true;return true;
+            gUpdateDisplay=true;return true;
         }
     }
+fallback_key:;
     uint8_t previous=state.tracking_view;
     bool return_home=state.local_tracking&&key==KEY_EXIT&&pressed;
     bool handled=L4S_FilterKey(&state,key,pressed,&key_release_latch);

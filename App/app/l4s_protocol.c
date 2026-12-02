@@ -68,11 +68,16 @@ void L4S_Abort(L4S_State *s, uint8_t reason)
 
 void L4S_StopTx(L4S_State *s, uint8_t reason) { stop(s,reason); }
 
+void L4S_ResetOperator(L4S_State *s)
+{
+    s->dial_mode=s->scan_flags=s->cw_source=s->text_len=s->entry_len=0;
+    s->rx_dial_hz=s->tx_dial_hz=0;s->dial_step_hz=0;s->cw_text[0]=0;s->text_key=255;
+}
 bool L4S_StartLocal(L4S_State *s,uint32_t now)
 {
     if(L4S_Tracking(s)||!s->ops->enter())return false;
     s->local_tracking=true;s->have_seq=false;s->applied.revision=0;
-    s->dial_mode=s->scan_flags=0;s->rx_dial_hz=s->tx_dial_hz=0;
+    L4S_ResetOperator(s);
     s->pair_ready=s->mode_ready=false;s->cw_state=L4S_CW_IDLE;
     s->error=0;s->last_alive=now;s->context_valid=false;s->pass_phase=0;
     s->rssi_dbm=L4S_RSSI_UNKNOWN;s->rssi=0;return true;
@@ -295,6 +300,7 @@ size_t L4S_Handle(L4S_State *s, const uint8_t *body, size_t length, uint32_t now
         else if (!s->ops->enter()) result=L4S_BUSY;
         else {
             s->session=session; s->have_seq=false; s->applied.revision=0;
+            L4S_ResetOperator(s);
             s->pair_ready=s->mode_ready=false; s->cw_state=L4S_CW_IDLE;
             s->error=0; s->last_alive=now;
             s->context_valid=false;s->pass_phase=0;

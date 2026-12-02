@@ -2,6 +2,7 @@
 #include "l4s.h"
 #include "l4s_render.h"
 #include "app/l4s_control.h"
+#include "app/cwmacro.h"
 #include "driver/st7565.h"
 #include "external/printf/printf.h"
 #include "ui/helper.h"
@@ -28,14 +29,21 @@ static const L4S_RenderOps render_ops = {
 
 void UI_DisplayL4s(void)
 {
+    char tail[17];
+#ifdef ENABLE_L4S_RENDER_BANKS
+    CW_GetTxDisplayTail(tail,sizeof(tail));
+#else
+    tail[0]=0;
+#endif
     L4S_RenderContext c = {
         .state=L4S_GetState(), .menu=L4S_GetMenu(),
-        .store=L4S_GetStore(), .macros=L4S_GetMacros(), .ops=&render_ops, .utc_ms=L4S_GetUtc()
+        .store=L4S_GetStore(), .macros=L4S_GetMacros(), .ops=&render_ops, .utc_ms=L4S_GetUtc(),.cw_tail=tail
     };
     c.macro_busy=L4S_MacrosBusy(c.macros);
     c.store_busy=L4S_StoreBusy(c.store);
     const bool details=L4S_Tracking(c.state)&&c.state->tracking_view==2&&!c.state->tx_window_open&&!c.menu->open;
-    const unsigned page=(c.macro_busy || c.store_busy) ? L4S_RENDER_STORAGE :
+    const bool workspace=L4S_Tracking(c.state)&&c.state->tracking_view>=L4S_VIEW_CW&&!c.menu->open;
+    const unsigned page=(c.macro_busy || c.store_busy || workspace) ? L4S_RENDER_STORAGE :
                         (c.menu->open||details) ? L4S_RENDER_MENU : L4S_RENDER_STATUS;
     c.action=details?2:0;
 #ifdef ENABLE_L4S_RENDER_BANKS

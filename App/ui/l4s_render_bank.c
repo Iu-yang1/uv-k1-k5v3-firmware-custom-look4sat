@@ -5,6 +5,9 @@
 #include "app/l4s_menu_key.inc"
 #undef L4S_MENU_KEY_DECL
 #endif
+#if L4S_RENDER_PAGE == 2
+#include "app/l4s_operator.inc"
+#endif
 
 __attribute__((section(".text.entry")))
 void l4s_render_entry(const void *context)
@@ -19,7 +22,7 @@ void l4s_render_entry(const void *context)
     }else if(c->action==2)render_details_page(c);
     else render_menu(c);
 #elif L4S_RENDER_PAGE == 2
-    render_storage(c);
+    if(c->action==3)operator_key((L4S_OperatorCall *)context);else render_storage(c);
 #else
 #error Invalid render bank
 #endif

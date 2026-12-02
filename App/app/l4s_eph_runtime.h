@@ -12,7 +12,7 @@ typedef struct {
     bool initialized;
 } L4S_EphCache;
 enum { EPH_COMMAND, EPH_TICK, EPH_SELECT, EPH_SAMPLE, EPH_TUNE };
-enum { EPH_DIAL_MODE=0, EPH_DIAL_LOW=2, EPH_DIAL_HIGH=3, EPH_DIAL_SCAN=4, EPH_DIAL_TICK=5 };
+enum { EPH_DIAL_MODE=0, EPH_DIAL_LOW=2, EPH_DIAL_HIGH=3, EPH_DIAL_SCAN=4, EPH_DIAL_TICK=5, EPH_DIAL_STEP=6, EPH_DIAL_DIRECT=7 };
 typedef struct {
     L4S_EphCache *cache;
     L4S_State *state;

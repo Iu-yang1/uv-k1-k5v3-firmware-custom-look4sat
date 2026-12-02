@@ -12,6 +12,7 @@
 #else
 #define EXPORT
 #endif
+#include "app/l4s_operator.inc"
 static L4S_State state;
 static L4S_MenuState menu;
 static bool key_latch;
@@ -186,6 +187,18 @@ EXPORT unsigned Host_Writes(void) { return writes; }
 EXPORT unsigned Host_Leaves(void) { return leaves; }
 EXPORT uint8_t Host_LocalPtt(uint8_t pressed,uint32_t now) { return L4S_LocalPtt(&state,pressed!=0,now); }
 EXPORT bool Host_Key(unsigned key,bool pressed) { return L4S_FilterKey(&state,(KEY_Code_t)key,pressed,&key_latch); }
+EXPORT unsigned Host_OperatorKey(unsigned key,uint32_t now){
+    L4S_OperatorCall q={.action=3,.state=&state,.key=(KEY_Code_t)key,.now=now};
+    operator_key(&q);
+    if(q.result==OP_INPUT){state.cw_source=state.cw_source==11?0:11;state.text_key=255;}
+    if(q.result==OP_DIAL){
+        L4S_EphCall e={.cache=&eph,.state=&state,.ops=&eph_ops,.now=clock_ms,.action=EPH_TUNE,.direction=q.argument};
+        eph_storage(&e);if(e.result==L4S_APPLIED&&q.argument==EPH_DIAL_DIRECT)state.tracking_view=L4S_VIEW_DIAL;
+        if(e.result==L4S_APPLIED&&state.local_tracking)eph_call(EPH_SAMPLE,NULL,0);
+        return e.result;
+    }
+    return q.result;
+}
 EXPORT void Host_MenuOpen(void) { menu=(L4S_MenuState){.draft=state.settings,.open=true,.step_hz=state.step_hz,.correction_step_hz=state.correction_step_hz};state.menu_open=true; }
 EXPORT void Host_CwMenuOpen(void){Host_MenuOpen();menu.cw_only=true;menu.index=6;}
 EXPORT bool Host_MenuKey(unsigned key) {

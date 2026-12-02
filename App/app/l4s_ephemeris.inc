@@ -11,18 +11,25 @@ static void eph_tune(L4S_EphCall *q)
     L4S_State *s=q->state;
     const int action=q->direction;
     q->result=L4S_BUSY;
-    if(!s->local_tracking||s->tx_window_open||s->owner||s->menu_open||
+    if(!L4S_Tracking(s)||s->tx_window_open||s->owner||s->menu_open||
        s->store_busy||s->ops->tx_state()||!s->ops->can_retune()){
         s->scan_flags&=~L4S_SCAN_RUNNING;return;
     }
     uint64_t utc;
-    if(!q->cache->initialized||!q->cache->store.active||
-       !L4S_EphClockRead(&q->cache->clock,q->now,&utc)||utc>q->cache->store.bank.valid_until_ms){
+    if(s->local_tracking&&(!q->cache->initialized||!q->cache->store.active||
+       !L4S_EphClockRead(&q->cache->clock,q->now,&utc)||utc>q->cache->store.bank.valid_until_ms)){
         s->scan_flags&=~L4S_SCAN_RUNNING;q->result=L4S_NOT_READY;return;
     }
     q->result=L4S_APPLIED;
     if(action!=EPH_DIAL_TICK && action!=EPH_DIAL_SCAN)s->scan_flags&=~L4S_SCAN_RUNNING;
     if(action==EPH_DIAL_MODE){s->dial_mode=(s->dial_mode+1)&3;return;}
+    if(action==EPH_DIAL_STEP){
+        static const uint16_t steps[]={10,50,100,250,500,1000,2500,5000,10000};
+        unsigned i=0;while(i<9&&steps[i]!=(s->dial_step_hz?s->dial_step_hz:s->step_hz))i++;
+        s->dial_step_hz=steps[(i+1)%9];return;
+    }
+    if(!s->local_tracking&&action>=EPH_DIAL_LOW&&action<=EPH_DIAL_TICK){q->result=L4S_UNSUPPORTED;return;}
+    const uint16_t step=s->dial_step_hz?s->dial_step_hz:s->step_hz;
     if(action==EPH_DIAL_LOW){s->scan_low_hz=s->rx_dial_hz;s->scan_flags|=L4S_SCAN_LOW;return;}
     if(action==EPH_DIAL_HIGH){s->scan_high_hz=s->rx_dial_hz;s->scan_flags|=L4S_SCAN_HIGH;return;}
     if(action==EPH_DIAL_SCAN){
@@ -37,11 +44,20 @@ static void eph_tune(L4S_EphCall *q)
         if(!(s->scan_flags&L4S_SCAN_RUNNING))return;
         if(s->tracking_view!=2||s->pass_phase==3){s->scan_flags&=~L4S_SCAN_RUNNING;return;}
         if(s->pass_phase!=2||!s->context_valid||s->elevation_tenths<0)return;
-        int32_t next=s->rx_dial_hz+s->step_hz;
+        int32_t next=s->rx_dial_hz+step;
         if(next<s->scan_low_hz||next>s->scan_high_hz)next=s->scan_low_hz;
         d=next-s->rx_dial_hz;
-    }else if(action==1||action==-1)d=(int32_t)s->step_hz*action;
-    else{q->result=L4S_UNSUPPORTED;return;}
+    }else if(action==1||action==-1)d=(int32_t)step*action;
+    else if(action==EPH_DIAL_DIRECT){
+        /* Eight or nine digits in 10 Hz units; the last five are decimals.
+         * Limit before multiplication and reject non-existent TX reference. */
+        if((s->entry_len!=8&&s->entry_len!=9)||s->entry_value<1800000u||s->entry_value>130000000u||
+            (s->dial_mode==3&&!s->settings.tx_base_hz)){q->result=L4S_RANGE;return;}
+        uint32_t base=s->dial_mode==3?s->settings.tx_base_hz:s->settings.rx_base_hz;
+        int32_t dial=s->dial_mode==3?s->tx_dial_hz:s->rx_dial_hz;
+        d=(int32_t)(s->entry_value*10u)-(int32_t)base-dial;
+    }else{q->result=L4S_UNSUPPORTED;return;}
+    if(!s->settings.rx_base_hz||(s->dial_mode==3&&!s->settings.tx_base_hz)){q->result=L4S_NOT_READY;return;}
     int32_t r=s->rx_dial_hz,t=s->tx_dial_hz;
     if(s->dial_mode!=3)r+=d;
     if(s->settings.tx_base_hz){
@@ -54,7 +70,14 @@ static void eph_tune(L4S_EphCall *q)
     }
     L4S_Pair candidate={.rx_hz=(uint32_t)rx,.tx_hz=(uint32_t)tx,.tx_enabled=s->settings.tx_base_hz!=0};
     if(!s->ops->validate_pair(&candidate)){s->scan_flags&=~L4S_SCAN_RUNNING;q->result=L4S_RANGE;return;}
-    s->rx_dial_hz=r;s->tx_dial_hz=t;s->pair_ready=false;
+    if(s->local_tracking){s->rx_dial_hz=r;s->tx_dial_hz=t;}
+    else{
+        /* The existing Android profile-generation exchange owns online
+         * Doppler. Publish a new reference, never modify a received PAIR. */
+        s->settings.rx_base_hz=candidate.rx_hz;s->settings.tx_base_hz=s->settings.tx_base_hz?candidate.tx_hz:0;
+        s->rx_dial_hz=s->tx_dial_hz=0;s->user_modified=true;s->profile_generation++;
+    }
+    s->pair_ready=false;
 }
 static void eph_storage(L4S_EphCall *q) {
     if(q->action==EPH_TUNE){eph_tune(q);return;}

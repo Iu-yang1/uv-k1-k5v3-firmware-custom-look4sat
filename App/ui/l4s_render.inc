@@ -2,7 +2,7 @@
 #include "l4s_render.h"
 #include "helper/rssi.h"
 
-#if !defined(L4S_RENDER_PAGE) || L4S_RENDER_PAGE == 0 || L4S_RENDER_PAGE == 1
+#if !defined(L4S_RENDER_PAGE) || L4S_RENDER_PAGE <= 2
 static void tiny(const L4S_RenderOps *o,const char *text,unsigned x,unsigned row)
 {
     o->smallest(text,x,row*8+1,false,true);
@@ -49,10 +49,10 @@ static void details(const L4S_RenderContext *c,char *text)
         tiny(o,text,0,row+1);
     }
     if(s->local_tracking)o->format(text,32,"%s %u %c%c %s",
-        s->dial_mode==1?"INV":s->dial_mode==2?"NORM":s->dial_mode==3?"TX":"PARK",s->step_hz,
+        s->dial_mode==1?"INV":s->dial_mode==2?"NORM":s->dial_mode==3?"TX":"PARK",s->dial_step_hz?s->dial_step_hz:s->step_hz,
         s->scan_flags&L4S_SCAN_LOW?'L':'-',s->scan_flags&L4S_SCAN_HIGH?'H':'-',
         s->scan_flags&L4S_SCAN_RUNNING?"RUN":"");
-    else o->format(text,32,"STEP %u Hz",s->step_hz);
+    else o->format(text,32,"%s %u Hz",s->dial_mode==1?"INV":s->dial_mode==2?"NORM":s->dial_mode==3?"TX":"PARK",s->dial_step_hz?s->dial_step_hz:s->step_hz);
     o->small(text,0,0,5);
 }
 
@@ -61,7 +61,7 @@ static void render_details_page(const L4S_RenderContext *c)
     const L4S_RenderOps *o=c->ops;
     const L4S_State *s=c->state;
     char text[32];o->clear();tracking_header(c,text);details(c,text);
-    tiny(o,s->error?"ERROR - 7:VFO EXIT":s->local_tracking?"UP/DN F:MODE *0:MARK 9:RUN":"DELTA Hz 5:POL 7:VFO 8:CW",0,6);
+    tiny(o,s->error?"ERROR - 7:VFO EXIT":s->local_tracking?"3:FREQ 4:STEP F:*0:9":"3:FREQ 4:STEP F:MODE",0,6);
     o->blit();
 }
 #endif
@@ -106,6 +106,39 @@ static void render_menu(const L4S_RenderContext *c)
 #endif
 
 #if !defined(L4S_RENDER_PAGE) || L4S_RENDER_PAGE == 2
+static void render_operator(const L4S_RenderContext *c)
+{
+    const L4S_State *s=c->state;const L4S_RenderOps *o=c->ops;
+    char text[32];o->clear();tracking_header(c,text);
+    if(s->tracking_view==L4S_VIEW_MENU){
+        o->small("1 RADIO SETTINGS",0,0,1);o->small("2 LINEAR TUNE",0,0,2);
+        o->small("3 CW PANEL",0,0,3);o->small("4 CW SETTINGS",0,0,4);
+        o->small("5 CAL / PROFILE",0,0,5);o->small("EXIT:VFO",0,127,6);
+    }else if(s->tracking_view==L4S_VIEW_ENTRY){
+        o->small(s->dial_mode==3?"TX REFERENCE MHz":"RX REFERENCE MHz",0,127,2);
+        o->format(text,32,"%u",s->entry_value);
+        o->large(s->entry_len?text:"--------",0,127,3,8);
+        o->small("8 OR 9 DIGITS",0,127,5);
+        tiny(o,"M:SET DN:DEL X:BACK",0,6);
+    }else{
+        static const char *const input[]={"PTT","PORT KEY","BUTTONS","BTN REV","PORT","PORT REV","BOTH","BOTH REV","USB","USB REV","USB KEY","TEXT"};
+        o->format(text,32,"RX %u.%05u",(unsigned)(s->applied.rx_hz/1000000u),(unsigned)(s->applied.rx_hz%1000000u/10u));o->small(text,0,0,1);
+        o->format(text,32,"TX %u.%05u",(unsigned)(s->applied.tx_hz/1000000u),(unsigned)(s->applied.tx_hz%1000000u/10u));o->small(s->applied.tx_enabled?text:"RX ONLY",0,0,2);
+        o->line(0,24,127,24);
+        o->format(text,32,"%s %uWPM %s",input[s->cw_source<=11?s->cw_source:0],s->settings.wpm,s->tx_window_open?"TX":"RX");
+        tiny(o,text,0,3);
+        if(s->cw_source==11){
+            const char *tail=s->cw_text+(s->text_len>17?s->text_len-17:0);
+            o->small(tail,0,0,4);tiny(o,"UP:NEXT DN:DEL *:SPACE",0,5);
+            tiny(o,"M:SEND F:INPUT X:BACK",0,6);
+        }else{
+            o->small(c->cw_tail?c->cw_tail:"",0,0,4);
+            tiny(o,"1:F1 2:F2 3:F3 4:F4",0,5);
+            tiny(o,s->error?"ERROR X:STOP F:INPUT":"M:SET F:INPUT X:BACK",0,6);
+        }
+    }
+    o->blit();
+}
 static void render_storage(const L4S_RenderContext *c)
 {
     const L4S_RenderOps *o=c->ops;
@@ -126,7 +159,7 @@ static void render_storage(const L4S_RenderContext *c)
         o->small(store->phase==L4S_STORE_CONFIRM ? "MENU:YES EXIT:NO" : "EXIT:CANCEL",0,0,6);
         o->blit();return;
     }
-
+    render_operator(c);
 }
 #endif
 

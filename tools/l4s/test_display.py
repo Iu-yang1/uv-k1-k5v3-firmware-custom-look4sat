@@ -154,6 +154,21 @@ class DisplayTest(unittest.TestCase):
         for _ in range(5):self.fw.lib.Host_MenuKey(12)
         lines=self.render()
         self.assertIn('CW SPACING',lines[3]);self.assertIn('RX CW/USB',lines[4]);self.assertIn('APPLY + SAVE',lines[5])
+    def test_operator_dashboard_and_half_height_cw_panel(self):
+        self.send(MODE,b'\x03\x03\0');self.pair()
+        self.fw.lib.Host_OperatorKey(10,10)
+        lines=self.render()
+        self.assertIn('CW PANEL',lines[3]);self.assertIn('LINEAR TUNE',lines[2])
+        self.fw.lib.Host_OperatorKey(3,10)
+        lines=self.render()
+        self.assertIn('RX 435.10001',lines[1]);self.assertIn('TX 145.90000',lines[2])
+        self.assertIn('1:F1',lines[5])
+        self.fw.lib.Host_OperatorKey(15,10)
+        self.fw.lib.Host_OperatorKey(2,20)
+        self.fw.lib.Host_OperatorKey(2,100)
+        self.fw.lib.Host_OperatorKey(11,110)
+        self.fw.lib.Host_OperatorKey(2,120)
+        self.assertIn('BA',self.render()[4])
     def test_menu_pages_are_bounded_and_have_power_mode_tone_cw_entries(self):
         self.lib=self.fw.lib
         self.lib.Host_MenuOpen()

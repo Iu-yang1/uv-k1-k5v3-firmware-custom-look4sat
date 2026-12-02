@@ -5,6 +5,7 @@
 #include "app/l4s_protocol.h"
 #include "app/l4s_store.h"
 #include "app/l4s_macros.h"
+#include "app/l4s_operator.h"
 
 enum { L4S_RENDER_STATUS, L4S_RENDER_MENU, L4S_RENDER_STORAGE, L4S_RENDER_COUNT };
 typedef struct {
@@ -30,5 +31,6 @@ typedef struct {
     const L4S_RenderOps *ops;
     bool macro_busy, store_busy;
     uint64_t utc_ms;
+    const char *cw_tail;
 } L4S_RenderContext;
 #endif

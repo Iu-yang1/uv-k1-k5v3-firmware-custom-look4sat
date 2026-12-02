@@ -125,6 +125,16 @@ class EphemerisTest(unittest.TestCase):
         self.assertEqual(3,self.field(10))
         self.assertEqual(4,self.lib.Host_EphTune(5))
         self.assertEqual((rx+10,tx),(self.field(3),self.field(4)))
+    def test_direct_reference_entry_and_independent_dial_step(self):
+        self.upload();self.clock();self.start()
+        self.lib.Host_TrackingView(2)
+        self.lib.Host_OperatorKey(3,100)
+        for digit in '43679525':self.lib.Host_OperatorKey(int(digit),100)
+        self.assertEqual(0,self.lib.Host_OperatorKey(10,100))
+        old=self.field(3)
+        self.assertEqual(0,self.lib.Host_OperatorKey(4,100))
+        self.assertEqual(0,self.lib.Host_OperatorKey(11,100))
+        self.assertGreater(self.field(3),old)
     def test_multi_pass_selection_and_clock_reset(self):
         self.upload(package(second=True));self.clock()
         self.assertEqual(0,self.send(CLOSE)[5])

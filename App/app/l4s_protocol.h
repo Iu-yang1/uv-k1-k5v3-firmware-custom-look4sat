@@ -96,10 +96,16 @@ typedef struct {
     uint8_t dial_mode; /* 0 park TX / RX tune, 1 inverting, 2 non-inverting, 3 TX trim */
     uint8_t scan_flags;
     int32_t rx_dial_hz, tx_dial_hz, scan_low_hz, scan_high_hz;
+    /* UI scratch is independent of the persistent profile and macro transactions. */
+    uint32_t entry_value, entry_tick;
+    uint16_t dial_step_hz;
+    uint8_t entry_len, cw_source, text_len, text_key, text_cycle;
+    char cw_text[33];
 } L4S_State;
 
 static inline bool L4S_Tracking(const L4S_State *s){return s->session || s->local_tracking;}
 bool L4S_StartLocal(L4S_State *s,uint32_t now);
+void L4S_ResetOperator(L4S_State *s);
 void L4S_Init(L4S_State *s, const L4S_Ops *ops);
 void L4S_Tick(L4S_State *s, uint32_t now);
 void L4S_Abort(L4S_State *s, uint8_t reason);

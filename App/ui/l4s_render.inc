@@ -145,7 +145,10 @@ static void details(const L4S_RenderContext *c,char *text)
         else o->format(text,32,"DELTA --- CORR %+d",(int)corr);
         tiny(o,text,0,row+1);
     }
-    if(s->local_tracking)o->format(text,32,"%s STEP %u",s->dial_mode==1?"INV":s->dial_mode==2?"NORM":"PARK",s->step_hz);
+    if(s->local_tracking)o->format(text,32,"%s %u %c%c %s",
+        s->dial_mode==1?"INV":s->dial_mode==2?"NORM":s->dial_mode==3?"TX":"PARK",s->step_hz,
+        s->scan_flags&L4S_SCAN_LOW?'L':'-',s->scan_flags&L4S_SCAN_HIGH?'H':'-',
+        s->scan_flags&L4S_SCAN_RUNNING?"RUN":"");
     else o->format(text,32,"STEP %u Hz",s->step_hz);
     o->small(text,0,0,5);
 }
@@ -187,7 +190,7 @@ static void render_status(const L4S_RenderContext *c)
     unsigned view=hold?0:s->tracking_view;
     if(view){
         if(view==1)polar(c,text);else details(c,text);
-        tiny(o,s->error?"ERROR - 7:VFO EXIT":view==1?"POLAR 6:DEL 7:VFO 8:CW":s->local_tracking?"UP/DN:TUNE F:LINK 7:VFO":"DELTA Hz 5:POL 7:VFO 8:CW",0,6);
+        tiny(o,s->error?"ERROR - 7:VFO EXIT":view==1?"POLAR 6:DEL 7:VFO 8:CW":s->local_tracking?"UP/DN F:MODE *0:MARK 9:RUN":"DELTA Hz 5:POL 7:VFO 8:CW",0,6);
         o->blit();return;
     }
     bool ready=s->pair_ready||hold;

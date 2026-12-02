@@ -57,7 +57,7 @@ static const L4S_EphOps eph_ops={eph_read,eph_erase,eph_program,eph_nor_busy};
 static uint8_t eph_call(uint8_t action,const uint8_t *p,size_t n){
     L4S_EphCall q={.cache=&eph,.state=&state,.ops=&eph_ops,.data=p,.now=clock_ms,
         .length=n,.action=action,.result=L4S_NOT_READY,.allow_begin=!tx&&!state.local_tracking&&!state.store_busy};
-    if(action<=EPH_TICK)eph_storage(&q);else eph_tracking(&q);
+    if(action<=EPH_TICK||action==EPH_TUNE)eph_storage(&q);else eph_tracking(&q);
     return q.result;
 }
 static uint8_t eph_command_host(const uint8_t *p,size_t n){
@@ -219,12 +219,12 @@ EXPORT uint8_t Host_EphStart(uint32_t now){
 }
 EXPORT uint8_t Host_EphTune(int direction){
     L4S_EphCall q={.cache=&eph,.state=&state,.ops=&eph_ops,.now=clock_ms,.action=EPH_TUNE,.direction=direction,.result=L4S_NOT_READY};
-    eph_tracking(&q);if(q.result==L4S_APPLIED&&direction)return eph_call(EPH_SAMPLE,NULL,0);
+    eph_storage(&q);if(q.result==L4S_APPLIED&&(direction==1||direction==-1||direction==EPH_DIAL_TICK))return eph_call(EPH_SAMPLE,NULL,0);
     return q.result;
 }
 EXPORT uint32_t Host_EphField(unsigned field){
     switch(field){case 0:return state.local_tracking;case 1:return state.pass_phase;
     case 2:return state.azimuth_tenths;case 3:return state.applied.rx_hz;case 4:return state.applied.tx_hz;
-    case 5:return state.pair_ready;case 6:return state.tx_window_open;case 7:return eph.store.bank.generation;case 8:return eph.index;
+    case 5:return state.pair_ready;case 6:return state.tx_window_open;case 7:return eph.store.bank.generation;case 8:return eph.index;case 10:return state.scan_flags;case 11:return state.dial_mode;
     default:return state.pass_seconds;}
 }

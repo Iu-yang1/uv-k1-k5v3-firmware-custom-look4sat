@@ -420,9 +420,9 @@ static uint8_t eph_call(uint8_t action,const uint8_t *p,size_t n,int direction)
         .allow_begin=!state.tx_window_open&&!state.owner&&!tx_state()&&can_retune()&&!menu.open&&
           !L4S_StoreBusy(&store)&&!L4S_MacrosBusy(&macros)&&!state.local_tracking&&!GPIO_IsPttPressed()};
 #ifdef ENABLE_L4S_RENDER_BANKS
-    if(!FW_CODE_Run(action<=EPH_TICK?&l4s_ephemeris_image:&l4s_ephemeris_tracking_image,&call))return L4S_NOT_READY;
+    if(!FW_CODE_Run((action<=EPH_TICK||action==EPH_TUNE)?&l4s_ephemeris_image:&l4s_ephemeris_tracking_image,&call))return L4S_NOT_READY;
 #else
-    if(action<=EPH_TICK)eph_storage(&call);else eph_tracking(&call);
+    if(action<=EPH_TICK||action==EPH_TUNE)eph_storage(&call);else eph_tracking(&call);
 #endif
     return call.result;
 }
@@ -534,11 +534,13 @@ void L4S_ControlTick(void)
     state.store_busy=transaction_busy() || (store.phase==L4S_STORE_DONE && !completion_handled);
     if(state.local_tracking && (uint32_t)(millis()-last_eph_tick)>=250u){
         last_eph_tick=millis();
+        if(state.scan_flags&L4S_SCAN_RUNNING)eph_call(EPH_TUNE,NULL,0,EPH_DIAL_TICK);
         uint8_t result=eph_call(EPH_SAMPLE,NULL,0,0);
         if(result!=L4S_APPLIED && result!=L4S_BUSY){state.pair_ready=false;state.error=result;}
         if(state.pass_phase!=2 || !state.context_valid || state.elevation_tenths<0 || !eph.clock.valid || result==L4S_NOT_READY){
             if(state.tx_window_open)L4S_StopTx(&state,L4S_CANCELLED);
             state.pair_ready=false;
+            if(state.pass_phase!=1)state.scan_flags&=~L4S_SCAN_RUNNING;
         }
     }
     if (release_latch && !GPIO_IsPttPressed()) release_latch=false;
@@ -640,10 +642,12 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
             gUpdateDisplay=true;return true;
         }
         if(pressed && state.local_tracking && state.tracking_view==2 &&
-           (key==KEY_UP||key==KEY_DOWN||key==KEY_F)){
-            if(!held||key!=KEY_F){
-                uint8_t result=eph_call(EPH_TUNE,NULL,0,key==KEY_UP?1:key==KEY_DOWN?-1:0);
-                if(result!=L4S_APPLIED)state.error=result;
+           (key==KEY_UP||key==KEY_DOWN||key==KEY_F||key==KEY_STAR||key==KEY_0||key==KEY_9)){
+            if(!held||key==KEY_UP||key==KEY_DOWN){
+                int direction=key==KEY_UP?1:key==KEY_DOWN?-1:key==KEY_F?EPH_DIAL_MODE:
+                    key==KEY_STAR?EPH_DIAL_LOW:key==KEY_0?EPH_DIAL_HIGH:EPH_DIAL_SCAN;
+                uint8_t result=eph_call(EPH_TUNE,NULL,0,direction);
+                state.error=result;
                 last_eph_tick=millis()-250;gUpdateDisplay=true;
             }
             return true;

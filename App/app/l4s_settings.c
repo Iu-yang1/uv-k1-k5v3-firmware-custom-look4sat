@@ -145,6 +145,7 @@ void L4S_FormatTone(uint16_t tone,char *text,unsigned size)
 extern const FW_CodeImage l4s_render_images[L4S_RENDER_COUNT];
 bool L4S_MenuKey(L4S_MenuState *m,KEY_Code_t key,bool busy)
 {
+    if(key==KEY_EXIT){m->open=false;m->editing=false;return false;}
     L4S_MenuKeyCall call={.action=1,.menu=m,.key=key,.busy=busy};
     return FW_CODE_Run(&l4s_render_images[L4S_RENDER_MENU],&call)&&call.apply;
 }

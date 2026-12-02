@@ -72,7 +72,7 @@ bool L4S_StartLocal(L4S_State *s,uint32_t now)
 {
     if(L4S_Tracking(s)||!s->ops->enter())return false;
     s->local_tracking=true;s->have_seq=false;s->applied.revision=0;
-    s->dial_mode=0;s->rx_dial_hz=s->tx_dial_hz=0;
+    s->dial_mode=s->scan_flags=0;s->rx_dial_hz=s->tx_dial_hz=0;
     s->pair_ready=s->mode_ready=false;s->cw_state=L4S_CW_IDLE;
     s->error=0;s->last_alive=now;s->context_valid=false;s->pass_phase=0;
     s->rssi_dbm=L4S_RSSI_UNKNOWN;s->rssi=0;return true;
@@ -86,6 +86,7 @@ uint8_t L4S_LocalPtt(L4S_State *s, bool pressed, uint32_t now)
         if (s->owner==L4S_TX_LOCAL) stop(s,0);
         return L4S_APPLIED;
     }
+    s->scan_flags&=~L4S_SCAN_RUNNING;
     if (s->menu_open || s->store_busy) return L4S_BUSY;
     if (s->owner==L4S_TX_LOCAL) return L4S_APPLIED;
     /* A physical press cancels an existing remote operation, but never rekeys on the same press. */
@@ -268,6 +269,7 @@ uint8_t L4S_LocalCw(L4S_State *s,const uint8_t *text,uint8_t length,uint32_t now
 {
     L4S_Tick(s,now);if(!L4S_Tracking(s))return L4S_BAD_SESSION;
     if(!length||length>L4S_MAX_TEXT)return L4S_RANGE;
+    s->scan_flags&=~L4S_SCAN_RUNNING;
     uint8_t p[L4S_MAX_TEXT+2];p[0]=s->settings.wpm;p[1]=length;memcpy(p+2,text,length);
     uint8_t result=execute(s,L4S_CW,p,length+2);
     if(result==L4S_ACCEPTED){s->tx_window_open=true;s->local_macro=true;s->tx_started=now;s->error=0;}

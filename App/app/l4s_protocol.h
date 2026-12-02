@@ -27,6 +27,7 @@ enum {
 };
 enum { L4S_FM, L4S_AM, L4S_USB, L4S_CW_MODE };
 enum { L4S_TX_OFF, L4S_TX_VOICE, L4S_TX_CW, L4S_TX_LOCAL };
+enum { L4S_SCAN_LOW=1, L4S_SCAN_HIGH=2, L4S_SCAN_RUNNING=4 };
 enum { L4S_CW_IDLE, L4S_CW_QUEUED, L4S_CW_SENDING, L4S_CW_DONE, L4S_CW_CANCELLED, L4S_CW_FAILED };
 enum { L4S_CAP_PAIR = 1u, L4S_CAP_PTT = 2u, L4S_CAP_CW = 4u, L4S_CAP_TONE = 8u,
        L4S_CAP_LIVE_FM = 16u, L4S_CAP_LIVE_CW = 32u, L4S_CAP_CONTEXT = 64u, L4S_CAP_SETTINGS = 128u, L4S_CAP_PROFILES = 256u, L4S_CAP_STORE = 512u,
@@ -92,8 +93,9 @@ typedef struct {
     uint8_t tracking_view; /* 0 live, 1 polar, 2 details */
     bool cached_preview;
     bool local_tracking; /* cached ephemeris provider, not a USB session */
-    uint8_t dial_mode; /* 0 park TX / RX tune, 1 inverting, 2 non-inverting */
-    int32_t rx_dial_hz, tx_dial_hz;
+    uint8_t dial_mode; /* 0 park TX / RX tune, 1 inverting, 2 non-inverting, 3 TX trim */
+    uint8_t scan_flags;
+    int32_t rx_dial_hz, tx_dial_hz, scan_low_hz, scan_high_hz;
 } L4S_State;
 
 static inline bool L4S_Tracking(const L4S_State *s){return s->session || s->local_tracking;}

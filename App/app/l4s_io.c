@@ -23,7 +23,10 @@ bool L4S_FilterKey(L4S_State *state, KEY_Code_t key, bool pressed, bool *release
         return true;
     }
     if (!L4S_Tracking(state)) return false;
-    if(pressed && key>=KEY_5 && key<=KEY_7) state->tracking_view=key==KEY_7?0:key-KEY_5+1;
+    if(pressed && key>=KEY_5 && key<=KEY_7){
+        state->tracking_view=key==KEY_7?0:key-KEY_5+1;
+        if(state->tracking_view!=2)state->scan_flags&=~L4S_SCAN_RUNNING;
+    }
     if (key==KEY_EXIT && pressed) {
         *release_latch=true;
         L4S_Abort(state,L4S_CANCELLED);

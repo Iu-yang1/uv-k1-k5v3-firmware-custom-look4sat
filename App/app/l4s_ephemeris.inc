@@ -4,7 +4,60 @@
 static uint32_t eph_u32(const uint8_t *p) {
     return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;
 }
+/* Session-only controls. This function shares the storage bank, but performs
+ * no NOR writes; the sample bank applies the next Doppler-corrected pair. */
+static void eph_tune(L4S_EphCall *q)
+{
+    L4S_State *s=q->state;
+    const int action=q->direction;
+    q->result=L4S_BUSY;
+    if(!s->local_tracking||s->tx_window_open||s->owner||s->menu_open||
+       s->store_busy||s->ops->tx_state()||!s->ops->can_retune()){
+        s->scan_flags&=~L4S_SCAN_RUNNING;return;
+    }
+    uint64_t utc;
+    if(!q->cache->initialized||!q->cache->store.active||
+       !L4S_EphClockRead(&q->cache->clock,q->now,&utc)||utc>q->cache->store.bank.valid_until_ms){
+        s->scan_flags&=~L4S_SCAN_RUNNING;q->result=L4S_NOT_READY;return;
+    }
+    q->result=L4S_APPLIED;
+    if(action!=EPH_DIAL_TICK && action!=EPH_DIAL_SCAN)s->scan_flags&=~L4S_SCAN_RUNNING;
+    if(action==EPH_DIAL_MODE){s->dial_mode=(s->dial_mode+1)&3;return;}
+    if(action==EPH_DIAL_LOW){s->scan_low_hz=s->rx_dial_hz;s->scan_flags|=L4S_SCAN_LOW;return;}
+    if(action==EPH_DIAL_HIGH){s->scan_high_hz=s->rx_dial_hz;s->scan_flags|=L4S_SCAN_HIGH;return;}
+    if(action==EPH_DIAL_SCAN){
+        if(s->scan_flags&L4S_SCAN_RUNNING){s->scan_flags&=~L4S_SCAN_RUNNING;return;}
+        if((s->scan_flags&3)!=3||s->scan_low_hz>=s->scan_high_hz||s->dial_mode==3){
+            q->result=L4S_NOT_READY;return;
+        }
+        s->scan_flags|=L4S_SCAN_RUNNING;return;
+    }
+    int32_t d;
+    if(action==EPH_DIAL_TICK){
+        if(!(s->scan_flags&L4S_SCAN_RUNNING))return;
+        if(s->tracking_view!=2||s->pass_phase==3){s->scan_flags&=~L4S_SCAN_RUNNING;return;}
+        if(s->pass_phase!=2||!s->context_valid||s->elevation_tenths<0)return;
+        int32_t next=s->rx_dial_hz+s->step_hz;
+        if(next<s->scan_low_hz||next>s->scan_high_hz)next=s->scan_low_hz;
+        d=next-s->rx_dial_hz;
+    }else if(action==1||action==-1)d=(int32_t)s->step_hz*action;
+    else{q->result=L4S_UNSUPPORTED;return;}
+    int32_t r=s->rx_dial_hz,t=s->tx_dial_hz;
+    if(s->dial_mode!=3)r+=d;
+    if(s->settings.tx_base_hz){
+        if(s->dial_mode==1)t-=d;
+        else if(s->dial_mode>=2)t+=d;
+    }
+    int64_t rx=(int64_t)s->settings.rx_base_hz+r,tx=(int64_t)s->settings.tx_base_hz+t;
+    if(rx<18000000||rx>1300000000||(s->settings.tx_base_hz&&(tx<18000000||tx>1300000000))){
+        s->scan_flags&=~L4S_SCAN_RUNNING;q->result=L4S_RANGE;return;
+    }
+    L4S_Pair candidate={.rx_hz=(uint32_t)rx,.tx_hz=(uint32_t)tx,.tx_enabled=s->settings.tx_base_hz!=0};
+    if(!s->ops->validate_pair(&candidate)){s->scan_flags&=~L4S_SCAN_RUNNING;q->result=L4S_RANGE;return;}
+    s->rx_dial_hz=r;s->tx_dial_hz=t;s->pair_ready=false;
+}
 static void eph_storage(L4S_EphCall *q) {
+    if(q->action==EPH_TUNE){eph_tune(q);return;}
     L4S_EphCache *c=q->cache;
     L4S_EphStore *s=&c->store;
     if(!c->initialized) {
@@ -52,24 +105,6 @@ static void eph_tracking(L4S_EphCall *q) {
     }
     const L4S_EphPass *p=&c->pass;
     q->result=L4S_APPLIED;
-    if(q->action==EPH_TUNE){
-        if(!s->local_tracking||s->tx_window_open||s->owner||s->menu_open||
-           s->store_busy||s->ops->tx_state()||!s->ops->can_retune()){
-            q->result=L4S_BUSY;return;
-        }
-        if(!q->direction){s->dial_mode=(s->dial_mode+1)%3;return;}
-        int32_t d=(int32_t)s->step_hz*q->direction;
-        int64_t r=(int64_t)s->rx_dial_hz+d,t=s->tx_dial_hz;
-        if(s->dial_mode&&s->settings.tx_base_hz)t+=s->dial_mode==1?-d:d;
-        int64_t rx=(int64_t)s->settings.rx_base_hz+r,tx=(int64_t)s->settings.tx_base_hz+t;
-        if(rx<18000000||rx>1300000000||(s->settings.tx_base_hz&&(tx<18000000||tx>1300000000))){
-            q->result=L4S_RANGE;return;
-        }
-        L4S_Pair candidate={.rx_hz=(uint32_t)rx,.tx_hz=(uint32_t)tx,.tx_enabled=s->settings.tx_base_hz!=0};
-        if(!s->ops->validate_pair(&candidate)){q->result=L4S_RANGE;return;}
-        s->rx_dial_hz=(int32_t)r;s->tx_dial_hz=(int32_t)t;s->pair_ready=false;
-        return;
-    }
     if(utc<p->start_ms){
         s->context_valid=false;s->pair_ready=false;s->pass_phase=1;
         s->pass_seconds=eph_seconds(p->start_ms-utc)+1u;return;

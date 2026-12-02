@@ -54,6 +54,22 @@ static void RADIO_SetVfoState(uint8_t value) {
 '''
         harness += function(source, 'static bool cw_start(')
         harness += '\n' + function(source, 'static bool cw_failed(')
+        keyer = (ROOT / 'App/app/cwkeyer.c').read_text(encoding='utf-8')
+        harness += r'''
+typedef enum { CW_ACTION_NONE=0,CW_ACTION_CARRIER_ON,CW_ACTION_CARRIER_OFF,CW_ACTION_CARRIER_HOLD_ON } CW_Action_t;
+enum { CW_ELEMENT_DIT,CW_ELEMENT_DAH,CW_ELEMENT_INTER_CHAR_SPACE,CW_ELEMENT_INTER_WORD_SPACE };
+static uint32_t l4s_hand_edge;
+static uint8_t l4s_hand_phase;
+static unsigned elements[32],count;
+static void CW_EncoderProcessElement(unsigned element) { if(count<32)elements[count++]=element; }
+'''
+        harness += '\n' + function(keyer, 'static void l4s_hand_decode(')
+        harness += r'''
+void hand_reset(void){l4s_hand_edge=l4s_hand_phase=count=0;}
+void hand_event(unsigned a,uint32_t now,uint32_t edge,unsigned dit){l4s_hand_decode((CW_Action_t)a,now,edge,dit);}
+unsigned hand_count(void){return count;}
+unsigned hand_element(unsigned i){return elements[i];}
+'''
         harness += r'''
 void reset(void) {
     state.menu_open = release_latch = gEeprom.KEY_LOCK = pressed = locked = false;
@@ -112,6 +128,20 @@ unsigned clears(void) { return status_clears; }
     def setUp(self):
         self.lib.reset()
 
+    def test_straight_key_decode_uses_raw_release_and_delayed_gap(self):
+        self.lib.hand_reset()
+        self.lib.hand_event(1,100,0,40)
+        self.lib.hand_event(2,185,175,40)  # 75ms is dit; debounce must not make it a dah
+        self.lib.hand_event(1,260,0,40)   # next down after >2 dits, no idle poll
+        self.lib.hand_event(2,390,380,40)
+        self.lib.hand_event(0,600,0,40)
+        self.assertEqual([0,2,1,2,3],[self.lib.hand_element(i) for i in range(self.lib.hand_count())])
+    def test_straight_key_decode_across_timer_rollover(self):
+        self.lib.hand_reset()
+        self.lib.hand_event(1,0xfffffff0,0,30)
+        self.lib.hand_event(2,24,14,30)
+        self.lib.hand_event(0,180,0,30)
+        self.assertEqual([0,2,3],[self.lib.hand_element(i) for i in range(self.lib.hand_count())])
     def test_previous_timeout_does_not_fail_new_queued_message(self):
         self.lib.fault(1)
         self.assertEqual(1, self.lib.start())

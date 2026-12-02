@@ -772,6 +772,31 @@ bool CW_CheckKeyerInputs(uint8_t new_mode)
     return false;
 }
 
+#ifdef ENABLE_L4S_CONTROL
+/* Use the first open edge, not the end of release debounce. Detect
+ * missing gap events on the next down edge too (e.g. a delayed main loop).
+ * Unsigned subtraction handles the 1 kHz timer rollover. */
+static void l4s_hand_decode(CW_Action_t action,uint32_t now,uint32_t release,uint32_t dit)
+{
+    if(!dit)return;
+    if(action==CW_ACTION_CARRIER_OFF&&l4s_hand_phase==1){
+        uint32_t length=release-l4s_hand_edge;
+        if(length>=dit/4u){
+            CW_EncoderProcessElement(length<2u*dit?CW_ELEMENT_DIT:CW_ELEMENT_DAH);
+            l4s_hand_edge=release;l4s_hand_phase=2;
+        }else l4s_hand_phase=0;
+        return;
+    }
+    uint32_t gap=now-l4s_hand_edge;
+    if(l4s_hand_phase==2&&gap>=2u*dit){
+        CW_EncoderProcessElement(CW_ELEMENT_INTER_CHAR_SPACE);l4s_hand_phase=3;
+    }
+    if(l4s_hand_phase==3&&gap>=5u*dit){
+        CW_EncoderProcessElement(CW_ELEMENT_INTER_WORD_SPACE);l4s_hand_phase=0;
+    }
+    if(action==CW_ACTION_CARRIER_ON){l4s_hand_edge=now;l4s_hand_phase=1;}
+}
+#endif
 CW_Action_t ptt_action(void)
 {
     CW_Action_t action = CW_ACTION_NONE;
@@ -837,22 +862,8 @@ CW_Action_t ptt_action(void)
     }
 
 #ifdef ENABLE_L4S_CONTROL
-    /* Reuse NR7Y's decoder for straight-key/PTT elements; do not alter
-       the standard handkey mode outside the satellite workbench. */
-    if(L4S_ManualCwEnabled()){
-        uint32_t now=millis(),elapsed=now-l4s_hand_edge;
-        uint32_t dit=s_dit_count;
-        if(action==CW_ACTION_CARRIER_ON){
-            l4s_hand_edge=now;l4s_hand_phase=1;
-        }else if(action==CW_ACTION_CARRIER_OFF&&l4s_hand_phase==1){
-            if(elapsed>=dit/4u)CW_EncoderProcessElement(elapsed<2u*dit?CW_ELEMENT_DIT:CW_ELEMENT_DAH);
-            l4s_hand_edge=now;l4s_hand_phase=2;
-        }else if(!ptt&&l4s_hand_phase==2&&elapsed>=3u*dit){
-            CW_EncoderProcessElement(CW_ELEMENT_INTER_CHAR_SPACE);l4s_hand_phase=3;
-        }else if(!ptt&&l4s_hand_phase==3&&elapsed>=7u*dit){
-            CW_EncoderProcessElement(CW_ELEMENT_INTER_WORD_SPACE);l4s_hand_phase=0;
-        }
-    }
+    if(L4S_ManualCwEnabled())
+        l4s_hand_decode(action,millis(),s_handkey_release_pending_since_ms,s_dit_count);
 #endif
     s_last_handkey_ptt = ptt;
     return action;

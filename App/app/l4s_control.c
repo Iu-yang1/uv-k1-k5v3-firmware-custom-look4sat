@@ -60,7 +60,6 @@ static bool local_ptt_request, manual_release;
 static uint32_t ptt_changed_ms;
 static volatile bool usb_lost;
 static L4S_MenuState menu;
-static L4S_UserConfig profile;
 static L4S_Store store;
 static L4S_Macros macros;
 /* Store and Macro transactions are mutually exclusive in the command
@@ -203,15 +202,15 @@ static bool enter(void)
     }
     FUNCTION_Select(FUNCTION_FOREGROUND); RADIO_SelectVfos(); RADIO_SetupRegisters(true);
     uint8_t record[L4S_PROFILE_SIZE];
-    L4S_DefaultConfig(&profile); profile.power=original_tx.OUTPUT_POWER;
+    L4S_DefaultConfig(&state.saved_settings); state.saved_settings.power=original_tx.OUTPUT_POWER;
     PY25Q16_ReadBuffer(L4S_PROFILE_ADDR,record,sizeof(record));
-    state.saved_settings_valid=L4S_DecodeProfile(record,&profile);
-    prefer_usb_receive_for_saved_cw(&profile);
-    state.saved_settings=profile;memset(state.saved_key,0,16);memset(state.context_key,0,16);
+    state.saved_settings_valid=L4S_DecodeProfile(record,&state.saved_settings);
+    prefer_usb_receive_for_saved_cw(&state.saved_settings);
+    memset(state.saved_key,0,16);memset(state.context_key,0,16);
     if(state.saved_settings_valid) memcpy(state.saved_key,L4S_GetProfileKey(),16);
     state.user_modified=false;state.tracking_view=0;state.cached_preview=false;
     state.profile_selected=false;state.step_hz=100;
-    apply_user_config(&profile); state.settings=profile;
+    apply_user_config(&state.saved_settings); state.settings=state.saved_settings;
     state.rx_mode=gRxVfo->Modulation;
     state.tx_mode=gTxVfo->Modulation;
     memset(&menu,0,sizeof(menu)); state.menu_open=false;
@@ -295,7 +294,7 @@ static bool set_mode(uint8_t rx, uint8_t tx, uint8_t narrow)
     if (tx==L4S_CW_MODE) gTxVfo->freq_config_TX.CodeType=CODE_TYPE_OFF;
     static const uint8_t zero_key[16]={0};
     const bool use_profile=memcmp(state.saved_key,state.context_key,16)==0 || memcmp(state.saved_key,zero_key,16)==0;
-    state.settings.tx_tone=use_profile ? profile.tx_tone : 0; state.settings.rx_tone=use_profile ? profile.rx_tone : 0;
+    state.settings.tx_tone=use_profile ? state.saved_settings.tx_tone : 0; state.settings.rx_tone=use_profile ? state.saved_settings.rx_tone : 0;
     apply_tone(&gRxVfo->freq_config_RX,rx==L4S_FM ? state.settings.rx_tone : 0);
     apply_tone(&gTxVfo->freq_config_TX,tx==L4S_FM ? state.settings.tx_tone : 0);
     state.settings.mode=tx==L4S_FM ? (narrow ? 3 : 0) : rx==L4S_USB ? 2 : 1;
@@ -421,7 +420,7 @@ static uint8_t select_profile(uint8_t operation,const uint8_t *p)
     }
     prefer_usb_receive_for_saved_cw(&candidate);
     if(!apply_user_config(&candidate)) return L4S_TX_REJECTED;
-    profile=state.settings=state.saved_settings=candidate;
+    state.settings=state.saved_settings=candidate;
     memcpy(state.context_key,p,16);memcpy(state.saved_key,p,16);
     memcpy(state.satellite_name,p+32,16);state.satellite_name[16]=0;
     state.saved_settings_valid=found;state.profile_selected=true;state.profile_generation++;
@@ -557,7 +556,7 @@ void L4S_ControlTick(void)
             const bool unchanged=!local_save_pending && found==state.saved_settings_valid &&
                 (!found || L4S_ConfigEqual(&current,&state.saved_settings));
             if(!unchanged && apply_user_config(&current)) {
-                profile=state.settings=state.saved_settings=current;memcpy(state.saved_key,state.context_key,16);
+                state.settings=state.saved_settings=current;memcpy(state.saved_key,state.context_key,16);
                 state.saved_settings_valid=found;state.user_modified=true;state.profile_generation++;
                 state.rx_mode=gRxVfo->Modulation;
                 state.tx_mode=gTxVfo->Modulation;
@@ -667,8 +666,7 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
                         if(result==L4S_ACCEPTED){pending_config=menu.draft;local_save_pending=true;completion_handled=false;state.pair_ready=false;state.store_busy=true;}
                         if (!result) {
                             apply_user_config(&menu.draft);
-                            profile=state.settings=menu.draft;
-                            state.saved_settings=profile;memcpy(state.saved_key,state.context_key,16);
+                            state.settings=state.saved_settings=menu.draft;memcpy(state.saved_key,state.context_key,16);
                             state.saved_settings_valid=true;state.user_modified=true;
                             state.rx_mode=gRxVfo->Modulation;
                             state.tx_mode=gTxVfo->Modulation;
@@ -696,12 +694,16 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
             gUpdateDisplay=true;return true;
         }
         if(pressed){
+            const uint8_t old_view=state.tracking_view;
             L4S_OperatorCall q={.action=3,.state=&state,.now=millis(),.key=key,.held=held};
 #ifdef ENABLE_L4S_RENDER_BANKS
             if(!FW_CODE_Run(&l4s_render_images[L4S_RENDER_STORAGE],&q))return true;
 #else
             operator_key(&q);
 #endif
+            if(old_view!=L4S_VIEW_CW&&state.tracking_view==L4S_VIEW_CW&&state.tx_mode==L4S_CW_MODE){
+                manual_release=true;CW_KeyerActivateNow();
+            }
             if(q.result==OP_DIAL){
                 state.error=eph_call(EPH_TUNE,NULL,0,q.argument);
                 if(!state.error&&q.argument==EPH_DIAL_DIRECT)state.tracking_view=L4S_VIEW_DIAL;

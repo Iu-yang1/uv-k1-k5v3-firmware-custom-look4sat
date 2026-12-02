@@ -99,7 +99,7 @@ typedef struct {
     /* UI scratch is independent of the persistent profile and macro transactions. */
     uint32_t entry_value, entry_tick;
     uint16_t dial_step_hz;
-    uint8_t entry_len, cw_source, cw_pending, text_len, text_key, text_cycle;
+    uint8_t entry_len, cw_source, cw_pending, text_len, text_key, text_cycle, menu_cursor;
     char cw_text[33];
 } L4S_State;
 

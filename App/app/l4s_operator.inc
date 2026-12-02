@@ -2,7 +2,7 @@
 #include "app/l4s_eph_runtime.h"
 static void operator_key(L4S_OperatorCall *q)
 {
-    L4S_State *s=q->state;const KEY_Code_t key=q->key;
+    L4S_State *s=q->state;KEY_Code_t key=q->key;
     const unsigned view=s->tracking_view;
     q->result=OP_USED;
     if(s->tx_window_open||s->owner||s->ops->tx_state()){
@@ -11,6 +11,9 @@ static void operator_key(L4S_OperatorCall *q)
         return;
     }
     if(view==L4S_VIEW_MENU){
+        if(key==KEY_UP){s->menu_cursor=(s->menu_cursor+4)%5;return;}
+        if(key==KEY_DOWN){s->menu_cursor=(s->menu_cursor+1)%5;return;}
+        if(key==KEY_MENU)key=(KEY_Code_t)(KEY_1+s->menu_cursor);
         if(key==KEY_1)q->result=OP_MENU;
         else if(key==KEY_2)s->tracking_view=L4S_VIEW_DIAL;
         else if(key==KEY_3)s->tracking_view=L4S_VIEW_CW;
@@ -63,7 +66,7 @@ static void operator_key(L4S_OperatorCall *q)
         return;
     }
     if(key==KEY_EXIT&&view!=L4S_VIEW_VFO){s->tracking_view=L4S_VIEW_VFO;s->scan_flags&=~L4S_SCAN_RUNNING;return;}
-    if(key==KEY_MENU){s->tracking_view=L4S_VIEW_MENU;s->scan_flags&=~L4S_SCAN_RUNNING;return;}
+    if(key==KEY_MENU){s->tracking_view=L4S_VIEW_MENU;s->menu_cursor=0;s->scan_flags&=~L4S_SCAN_RUNNING;return;}
     if(key==KEY_8){s->tracking_view=L4S_VIEW_CW;s->scan_flags&=~L4S_SCAN_RUNNING;return;}
     if(key==KEY_UP||key==KEY_DOWN||(view==L4S_VIEW_DIAL&&(key==KEY_F||key==KEY_STAR||key==KEY_0||key==KEY_9||key==KEY_4||key==KEY_3))){
         if(!s->settings.rx_base_hz){q->result=OP_NONE;return;}

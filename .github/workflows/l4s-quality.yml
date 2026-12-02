@@ -68,7 +68,11 @@ jobs:
           print('score:', report.get('score'), 'scoreable:', report.get('scoreable'))
           print('summary:', report.get('summary'))
           for key in ('findings','issues','diagnostics'):
-              if key in report: print(key, json.dumps(report[key], ensure_ascii=False)[:16000])
+              if key in report:
+                  items=report[key]
+                  if isinstance(items,list):
+                      print('errors:', json.dumps([i for i in items if isinstance(i,dict) and i.get('severity')=='error'],ensure_ascii=False))
+                  print(key, json.dumps(items, ensure_ascii=False)[:16000])
           PY
       - uses: actions/upload-artifact@v4
         with:

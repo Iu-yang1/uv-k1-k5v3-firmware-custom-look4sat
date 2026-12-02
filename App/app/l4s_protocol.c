@@ -180,6 +180,17 @@ static size_t snapshot(L4S_State *s, uint8_t *p)
     return L4S_SNAPSHOT_SIZE;
 }
 
+static __attribute__((noinline)) uint8_t start_cw(L4S_State *s,const uint8_t *text,uint8_t length,uint8_t wpm)
+{
+    if(s->menu_open||s->store_busy||s->owner||s->tx_window_open||s->ops->tx_state())return L4S_BUSY;
+    if(!s->pair_ready||!s->mode_ready||!s->applied.tx_enabled)return L4S_NOT_READY;
+    if(s->tx_mode!=L4S_CW_MODE)return L4S_UNSUPPORTED;
+    if(wpm<10||wpm>45)return L4S_RANGE;
+    if(!s->ops->cw_start(text,length,wpm))return L4S_TX_REJECTED;
+    s->owner=L4S_TX_CW;s->cw_state=L4S_CW_QUEUED;s->cw_length=length;
+    return L4S_ACCEPTED;
+}
+
 static uint8_t execute(L4S_State *s, uint16_t cmd, const uint8_t *p, size_t n)
 {
     switch (cmd) {
@@ -295,15 +306,8 @@ static uint8_t execute(L4S_State *s, uint16_t cmd, const uint8_t *p, size_t n)
         if (!s->ops->ptt_on()) return L4S_TX_REJECTED;
         s->owner = L4S_TX_VOICE; return L4S_APPLIED;
     case L4S_CW:
-        if (n < 3 || p[1] == 0 || p[1] > L4S_MAX_TEXT || n != (size_t)p[1] + 2) return L4S_BAD_LENGTH;
-        if (s->menu_open || s->store_busy) return L4S_BUSY;
-        if (s->owner || s->ops->tx_state()) return L4S_BUSY;
-        if (!s->pair_ready || !s->mode_ready || !s->applied.tx_enabled) return L4S_NOT_READY;
-        if (s->tx_mode != L4S_CW_MODE) return L4S_UNSUPPORTED;
-        if (p[0] < 10 || p[0] > 45) return L4S_RANGE;
-        if (!s->ops->cw_start(p+2,p[1],p[0])) return L4S_TX_REJECTED;
-        s->owner=L4S_TX_CW; s->cw_state=L4S_CW_QUEUED; s->cw_length=p[1];
-        return L4S_ACCEPTED;
+        if(n<3||!p[1]||p[1]>L4S_MAX_TEXT||n!=(size_t)p[1]+2)return L4S_BAD_LENGTH;
+        return start_cw(s,p+2,p[1],p[0]);
     default: return L4S_UNSUPPORTED;
     }
 }
@@ -313,8 +317,7 @@ uint8_t L4S_LocalCw(L4S_State *s,const uint8_t *text,uint8_t length,uint32_t now
     L4S_Tick(s,now);if(!L4S_Tracking(s))return L4S_BAD_SESSION;
     if(!length||length>L4S_MAX_TEXT)return L4S_RANGE;
     s->scan_flags&=~L4S_SCAN_RUNNING;
-    uint8_t p[L4S_MAX_TEXT+2];p[0]=s->settings.wpm;p[1]=length;memcpy(p+2,text,length);
-    uint8_t result=execute(s,L4S_CW,p,length+2);
+    uint8_t result=start_cw(s,text,length,s->settings.wpm);
     if(result==L4S_ACCEPTED){s->tx_window_open=true;s->local_macro=true;s->tx_started=now;s->error=0;}
     else s->error=result;
     return result;

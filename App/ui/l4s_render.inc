@@ -117,9 +117,10 @@ static void render_operator(const L4S_RenderContext *c)
         tiny(o,s->error?"INPUT ERROR":!s->local_tracking&&s->cw_pending>=8&&s->cw_pending<=10?"USB OFFLINE ONLY":"UP/DN:SELECT",0,5);
         tiny(o,"M:SET X:BACK",0,6);
     }else if(s->tracking_view==L4S_VIEW_MENU){
-        o->small("1 RADIO SETTINGS",0,0,1);o->small("2 LINEAR TUNE",0,0,2);
-        o->small("3 CW PANEL",0,0,3);o->small("4 CW SETTINGS",0,0,4);
-        o->small("5 CAL / PROFILE",0,0,5);o->small("EXIT:VFO",0,127,6);
+        static const char *const labels[]={"1 RADIO SETTINGS","2 LINEAR TUNE","3 CW PANEL","4 CW SETTINGS","5 CAL / PROFILE"};
+        for(unsigned i=0;i<5;i++)o->small(labels[i],8,0,i+1);
+        tiny(o,">",0,s->menu_cursor+1);
+        tiny(o,"UP/DN M:OK X:BACK",0,6);
     }else if(s->tracking_view==L4S_VIEW_ENTRY){
         o->small(s->dial_mode==3?"TX REFERENCE MHz":"RX REFERENCE MHz",0,127,2);
         if(s->entry_len>=6)o->format(text,32,"%u.%05u",(unsigned)(s->entry_value/100000u),(unsigned)(s->entry_value%100000u));
@@ -134,9 +135,15 @@ static void render_operator(const L4S_RenderContext *c)
         o->format(text,32,"%s %uWPM %s",input[s->cw_source<=11?s->cw_source:0],s->settings.wpm,s->tx_window_open?"TX":s->pair_ready?"RX":"SYNC");
         tiny(o,text,0,3);
         if(s->cw_source==11){
-            const char *tail=s->cw_text+(s->text_len>17?s->text_len-17:0);
-            o->small(tail,0,0,4);tiny(o,"UP:NEXT DN:DEL *:SPACE",0,5);
-            tiny(o,"M:SEND F:INPUT X:BACK",0,6);
+            if(s->tx_window_open){
+                o->small(c->cw_tail?c->cw_tail:"",0,0,4);
+                o->format(text,32,"CW %u/%u",s->ops->cw_progress(),s->cw_length);tiny(o,text,0,5);
+                tiny(o,"EXIT:STOP",0,6);
+            }else{
+                const char *tail=s->cw_text+(s->text_len>17?s->text_len-17:0);
+                o->small(tail,0,0,4);tiny(o,"UP:NEXT DN:DEL *:SPACE",0,5);
+                tiny(o,"M:SEND F:INPUT X:BACK",0,6);
+            }
         }else{
             o->small(s->tx_mode!=L4S_CW_MODE?"TX CW REQUIRED":c->cw_tail?c->cw_tail:"",0,0,4);
             tiny(o,"1:F1 2:F2 3:F3 4:F4",0,5);

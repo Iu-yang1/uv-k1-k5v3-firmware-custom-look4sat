@@ -139,11 +139,17 @@ void L4S_FormatTone(uint16_t tone,char *text,unsigned size)
     if (tone) snprintf_(text,size,"%u.%u",tone/10,tone%10);
     else snprintf_(text,size,"off");
 }
+#ifdef ENABLE_L4S_RENDER_BANKS
+#include "fw_code.h"
+extern const FW_CodeImage l4s_menu_edit_image;
 static uint8_t change(uint8_t value,int direction,unsigned low,unsigned high,unsigned step)
 {
     int next=(int)value+direction*(int)step;
     return next<(int)low ? high : next>(int)high ? low : (unsigned)next;
 }
+#else
+#include "l4s_menu_edit.inc"
+#endif
 bool L4S_MenuKey(L4S_MenuState *m,KEY_Code_t key,bool busy)
 {
     if (key==KEY_EXIT) { m->open=false;m->editing=false;return false; }
@@ -164,40 +170,28 @@ bool L4S_MenuKey(L4S_MenuState *m,KEY_Code_t key,bool busy)
     int direction=key==KEY_UP ? 1 : -1;
     if (!m->editing) {m->index=change(m->index,-direction,0,L4S_MENU_ITEMS-1,1);return false;}
     m->error=0;
-    if(m->index>=14&&m->index<=16&&!m->draft.cw_hang){m->draft.cw_hang=30;m->draft.cw_keyer=1;}
-    switch(m->index) {
-        case 0:m->draft.mode=change(m->draft.mode,direction,0,3,1);break;
-        case L4S_MENU_RX_MODE:m->draft.mode=m->draft.mode==1 ? 2 : 1;break;
-        case 1:m->draft.power=change(m->draft.power,direction,0,7,1);break;
-        case 2:m->draft.tx_tone=change(m->draft.tx_tone,direction,0,50,1);break;
-        case 3:m->draft.rx_tone=change(m->draft.rx_tone,direction,0,50,1);break;
-        case 4:m->draft.arm_tone=change(m->draft.arm_tone,direction,0,50,1);break;
-        case 5:m->arm_next=!m->arm_next;break;
-        case 6:m->draft.wpm=change(m->draft.wpm,direction,10,45,1);break;
-        case 7:m->draft.pitch=change(m->draft.pitch,direction,45,120,5);break;
-        case 8:m->draft.volume=change(m->draft.volume,direction,0,6,1);break;
-        case 9:m->draft.squelch=change(m->draft.squelch,direction,0,9,1);break;
+    if(m->index>=10 && m->index<=13) {
+        switch(m->index) {
         case 10:case 11: {
             uint32_t *base=m->index==10 ? &m->draft.rx_base_hz : &m->draft.tx_base_hz;
-            const int64_t next=(int64_t)*base+direction*(int32_t)(m->step_hz ? m->step_hz : 250);
+            const int32_t next=(int32_t)*base+direction*(int32_t)(m->step_hz ? m->step_hz : 250);
             if(next>=18000000 && next<=1300000000) *base=(uint32_t)next;
             break;
         }
-        case 14:m->draft.cw_hang=change(m->draft.cw_hang ? m->draft.cw_hang : 30,direction,1,200,1);break;
-        case 15:
-            if(!m->draft.cw_hang){m->draft.cw_hang=30;m->draft.cw_keyer=1;}
-            m->draft.cw_keyer=change(m->draft.cw_keyer,direction,0,3,1);break;
-        case 16:
-            if(!m->draft.cw_hang){m->draft.cw_hang=30;m->draft.cw_keyer=1;}
-            m->draft.cw_spacing=change(m->draft.cw_spacing,direction,0,44,1);
-            if(m->draft.cw_spacing && m->draft.cw_spacing<5)m->draft.cw_spacing=direction>0 ? 5 : 0;
-            break;
         case 12:case 13: {
             int32_t *correction=m->index==12 ? &m->draft.rx_correction_hz : &m->draft.tx_correction_hz;
             const int32_t next=*correction+direction*(int32_t)(m->correction_step_hz ? m->correction_step_hz : 10);
             if(next>=-100000 && next<=100000) *correction=next;
             break;
         }
+        }
+    } else {
+#ifdef ENABLE_L4S_RENDER_BANKS
+        L4S_MenuEditCall call={m,direction};
+        if(!FW_CODE_Run(&l4s_menu_edit_image,&call))m->error=L4S_NOT_READY;
+#else
+        menu_cold_edit(m,direction);
+#endif
     }
     return false;
 }

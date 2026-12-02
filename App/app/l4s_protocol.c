@@ -120,8 +120,7 @@ uint8_t L4S_LocalTune(L4S_State *s,const L4S_UserConfig *draft)
         if(!s->ops->apply_pair(&pair)) return L4S_TX_REJECTED;
         s->applied=pair;
     }
-    s->settings.rx_base_hz=draft->rx_base_hz;s->settings.tx_base_hz=draft->tx_base_hz;
-    s->settings.rx_correction_hz=draft->rx_correction_hz;s->settings.tx_correction_hz=draft->tx_correction_hz;
+    memcpy(&s->settings.rx_base_hz,&draft->rx_base_hz,4*sizeof(uint32_t));
     s->user_modified=true;s->profile_generation++;
     return L4S_APPLIED;
 }

@@ -613,11 +613,10 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
                         } else if(result!=L4S_ACCEPTED)menu.error=result;
                     }
                 }
-                if(live_edit && !L4S_ConfigEqual(&menu.draft,&state.settings)) {
+                if(live_edit && memcmp(&menu.draft.rx_base_hz,&state.settings.rx_base_hz,4*sizeof(uint32_t))) {
                     uint8_t result=L4S_LocalTune(&state,&menu.draft);
                     if(result!=L4S_APPLIED) {
-                        menu.draft.rx_base_hz=state.settings.rx_base_hz;menu.draft.tx_base_hz=state.settings.tx_base_hz;
-                        menu.draft.rx_correction_hz=state.settings.rx_correction_hz;menu.draft.tx_correction_hz=state.settings.tx_correction_hz;
+                        memcpy(&menu.draft.rx_base_hz,&state.settings.rx_base_hz,4*sizeof(uint32_t));
                         menu.error=result;
                     }
                 }

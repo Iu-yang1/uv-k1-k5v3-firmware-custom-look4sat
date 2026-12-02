@@ -182,7 +182,7 @@ static size_t snapshot(L4S_State *s, uint8_t *p)
 
 static __attribute__((noinline)) uint8_t start_cw(L4S_State *s,const uint8_t *text,uint8_t length,uint8_t wpm)
 {
-    if(s->menu_open||s->store_busy||s->owner||s->tx_window_open||s->ops->tx_state())return L4S_BUSY;
+    if(s->menu_open||s->store_busy||s->owner||s->ops->tx_state())return L4S_BUSY;
     if(!s->pair_ready||!s->mode_ready||!s->applied.tx_enabled)return L4S_NOT_READY;
     if(s->tx_mode!=L4S_CW_MODE)return L4S_UNSUPPORTED;
     if(wpm<10||wpm>45)return L4S_RANGE;
@@ -250,7 +250,10 @@ static uint8_t execute(L4S_State *s, uint16_t cmd, const uint8_t *p, size_t n)
         if(n==36) memcpy(s->context_key,p+20,16);
         return L4S_APPLIED; /* Display-only; does not tune or change TX ownership. */
     }
-    case L4S_KEEPALIVE: case L4S_STATUS: case L4S_SETTINGS:
+    case L4S_KEEPALIVE:
+        if(n==1 && p[0]==1)return L4S_APPLIED;
+        /* fall through */
+    case L4S_STATUS: case L4S_SETTINGS:
         return n == 0 ? L4S_APPLIED : L4S_BAD_LENGTH;
     case L4S_STOP:
         if (n) return L4S_BAD_LENGTH;
@@ -259,7 +262,8 @@ static uint8_t execute(L4S_State *s, uint16_t cmd, const uint8_t *p, size_t n)
         if (n) return L4S_BAD_LENGTH;
         L4S_Abort(s, 0); return L4S_APPLIED;
     case L4S_PAIR: {
-        if (n != 13 || p[8] > 1) return L4S_BAD_LENGTH;
+        if ((n != 13 && n != 17) || p[8] > 1) return L4S_BAD_LENGTH;
+        if(n==17 && L4S_Read32(p+13)!=s->profile_generation)return L4S_STALE;
         /* Hold BOTH legs throughout voice TX and the complete CW message, including gaps. */
         if (s->store_busy || s->tx_window_open || s->owner || s->ops->tx_state() || !s->ops->can_retune()) return L4S_BUSY;
         L4S_Pair pair = {L4S_Read32(p), L4S_Read32(p+4), L4S_Read32(p+9), p[8] != 0};
@@ -286,7 +290,6 @@ static uint8_t execute(L4S_State *s, uint16_t cmd, const uint8_t *p, size_t n)
         if (!s->ops->mode(rx_mode,p[1],p[2])) return L4S_TX_REJECTED;
         s->rx_mode=rx_mode; s->tx_mode=p[1]; s->narrow=p[2]; s->mode_ready=true;
         s->settings.mode=p[1]==L4S_FM ? (p[2] ? 3 : 0) : rx_mode==L4S_USB ? 2 : 1;
-        s->user_modified=false;
         return L4S_APPLIED;
     }
     case L4S_TONE:
@@ -316,6 +319,7 @@ uint8_t L4S_LocalCw(L4S_State *s,const uint8_t *text,uint8_t length,uint32_t now
 {
     L4S_Tick(s,now);if(!L4S_Tracking(s))return L4S_BAD_SESSION;
     if(!length||length>L4S_MAX_TEXT)return L4S_RANGE;
+    if(s->tx_window_open)return L4S_BUSY;
     s->scan_flags&=~L4S_SCAN_RUNNING;
     uint8_t result=start_cw(s,text,length,s->settings.wpm);
     if(result==L4S_ACCEPTED){s->tx_window_open=true;s->local_macro=true;s->tx_started=now;s->error=0;}
@@ -375,7 +379,7 @@ size_t L4S_Handle(L4S_State *s, const uint8_t *body, size_t length, uint32_t now
         uint8_t *p=out+12;
         memcpy(p,"L4S1",4); p[4]=3; /* UV-K1 / UV-K5 V3 shared firmware */
         uint32_t features=L4S_CAP_PAIR|L4S_CAP_PTT|L4S_CAP_CW|L4S_CAP_TONE|L4S_CAP_CONTEXT|L4S_CAP_SETTINGS|L4S_CAP_PROFILES|L4S_CAP_STORE;
-        features|=L4S_CAP_DIAGNOSTICS|L4S_CAP_PASS_INFO;
+        features|=L4S_CAP_DIAGNOSTICS|L4S_CAP_PASS_INFO|L4S_CAP_GUARDED_PAIR;
         if(s->ops->apply_settings)features|=L4S_CAP_CW_OPTIONS;
         if(s->ops->macros)features|=L4S_CAP_MACROS|L4S_CAP_FOUR_MACROS;
         if(s->ops->ephemeris)features|=L4S_CAP_EPHEMERIS;
@@ -403,6 +407,9 @@ size_t L4S_Handle(L4S_State *s, const uint8_t *body, size_t length, uint32_t now
         data_size=s->ops->store_reply(body+12,out+12);
     } else {
         data_size=snapshot(s,out+12);
+        if(cmd==L4S_KEEPALIVE && length==13 && result==L4S_APPLIED){
+            L4S_Write32(out+12+data_size,s->profile_generation);data_size+=4;
+        }
         if((cmd==L4S_SETTINGS||cmd==L4S_PROFILE)&&result==L4S_APPLIED){
             size_t extra=extension(s,cmd,out+12+data_size,false);
             if(extra)data_size+=extra;else out[5]=L4S_NOT_READY;

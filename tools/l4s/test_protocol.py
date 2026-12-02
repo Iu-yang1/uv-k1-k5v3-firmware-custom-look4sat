@@ -171,6 +171,30 @@ class ProtocolTest(unittest.TestCase):
         self.send(STOP)
         self.assertEqual(9, self.send(PTT, data, sequence=seq)[5])
 
+    def test_generation_guard_rejects_pair_calculated_before_handset_dial(self):
+        self.ready()
+        profile = self.send(PROFILE, b'\x02')
+        generation = struct.unpack_from('<I', profile, 86)[0]
+        self.assertEqual(0, self.send(PROFILE, struct.pack('<BIIHI',1,435100000,145900000,100,generation))[5])
+        self.assertEqual(0, self.send(PAIR,struct.pack('<IIBII',435100000,145900000,1,2,generation))[5])
+        self.fw.lib.Host_TrackingView(2)
+        self.assertEqual(0,self.fw.lib.Host_OperatorKey(11,self.now))
+        fresh = self.send(KEEPALIVE,b'\x01')
+        self.assertEqual(40,len(fresh))
+        next_gen=struct.unpack_from('<I',fresh,36)[0]
+        self.assertEqual((generation+1)&0xffffffff,next_gen)
+        writes=self.fw.lib.Host_Writes()
+        self.assertEqual(9,self.send(PAIR,struct.pack('<IIBII',435100000,145900000,1,3,generation))[5])
+        self.assertEqual(writes,self.fw.lib.Host_Writes())
+        self.assertEqual(0,self.send(PAIR,struct.pack('<IIBII',435100100,145900000,1,3,next_gen))[5])
+        self.assertEqual(36,len(self.send(KEEPALIVE)))
+    def test_remote_cw_chunks_share_one_held_pair(self):
+        self.ready(cw=True)
+        self.assertEqual(1,self.send(CW,b'\x14\x02CQ')[5])
+        self.now+=300
+        self.assertEqual(3,Snapshot.parse(self.send(KEEPALIVE)).cw_state)
+        self.assertEqual(1,self.send(CW,b'\x14\x02DE')[5])
+        self.assertEqual(4,self.pair(2)[5])
     def test_cw_duplicate_and_completion(self):
         self.ready(cw=True)
         seq = self.seq

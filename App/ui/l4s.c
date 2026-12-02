@@ -34,8 +34,10 @@ void UI_DisplayL4s(void)
     };
     c.macro_busy=L4S_MacrosBusy(c.macros);
     c.store_busy=L4S_StoreBusy(c.store);
+    const bool details=L4S_Tracking(c.state)&&c.state->tracking_view==2&&!c.state->tx_window_open&&!c.menu->open;
     const unsigned page=(c.macro_busy || c.store_busy) ? L4S_RENDER_STORAGE :
-                        c.menu->open ? L4S_RENDER_MENU : L4S_RENDER_STATUS;
+                        (c.menu->open||details) ? L4S_RENDER_MENU : L4S_RENDER_STATUS;
+    c.action=details?2:0;
 #ifdef ENABLE_L4S_RENDER_BANKS
     if (!FW_CODE_Run(&l4s_render_images[page], &c)) {
         UI_DisplayClear();
@@ -45,7 +47,7 @@ void UI_DisplayL4s(void)
 #else
     switch (page) {
         case L4S_RENDER_STORAGE: render_storage(&c); break;
-        case L4S_RENDER_MENU: render_menu(&c); break;
+        case L4S_RENDER_MENU: if(details)render_details_page(&c);else render_menu(&c);break;
         default: render_status(&c); break;
     }
 #endif

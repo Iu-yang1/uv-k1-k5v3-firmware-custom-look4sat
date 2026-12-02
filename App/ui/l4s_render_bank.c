@@ -13,10 +13,11 @@ void l4s_render_entry(const void *context)
 #if L4S_RENDER_PAGE == 0
     render_status(c);
 #elif L4S_RENDER_PAGE == 1
-    if(*(const uint8_t *)context){
+    if(*(const uint8_t *)context==1){
         L4S_MenuKeyCall *q=(L4S_MenuKeyCall *)context;
         q->apply=menu_key(q->menu,q->key,q->busy);
-    }else render_menu(c);
+    }else if(c->action==2)render_details_page(c);
+    else render_menu(c);
 #elif L4S_RENDER_PAGE == 2
     render_storage(c);
 #else

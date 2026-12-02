@@ -2,6 +2,71 @@
 #include "l4s_render.h"
 #include "helper/rssi.h"
 
+#if !defined(L4S_RENDER_PAGE) || L4S_RENDER_PAGE == 0 || L4S_RENDER_PAGE == 1
+static void tiny(const L4S_RenderOps *o,const char *text,unsigned x,unsigned row)
+{
+    o->smallest(text,x,row*8+1,false,true);
+}
+static void utc_label(const L4S_RenderContext *c,char *text)
+{
+    const L4S_RenderOps *o=c->ops;
+    if(c->utc_ms){
+        /* Valid UTC anchors (2020–2100) have a high word below one day. */
+        uint32_t m=(uint32_t)(c->utc_ms>>32),low=(uint32_t)c->utc_ms;
+        for(unsigned i=0;i<32;i++){
+            m=(m<<1)|(low>>31);low<<=1;
+            if(m>=86400000u)m-=86400000u;
+        }
+        o->format(text,32,"%02u:%02uZ",(unsigned)(m/3600000u),(unsigned)(m/60000u%60u));
+    }else o->format(text,32,"--:--Z");
+    tiny(o,text,88,0);
+}
+
+static void tracking_header(const L4S_RenderContext *c,char *text)
+{
+    const L4S_State *s=c->state;const L4S_RenderOps *o=c->ops;
+    o->format(text,32,"%.16s",(s->context_valid||s->local_tracking)&&s->satellite_name[0]?s->satellite_name:"L4S SATELLITE");
+    tiny(o,text,0,0);tiny(o,s->local_tracking?"INT":"EXT",68,0);utc_label(c,text);
+}
+#endif
+
+#if !defined(L4S_RENDER_PAGE) || L4S_RENDER_PAGE == 1
+static void details(const L4S_RenderContext *c,char *text)
+{
+    const L4S_State *s=c->state;const L4S_RenderOps *o=c->ops;
+    for(unsigned tx=0;tx<2;tx++){
+        uint32_t base=tx?s->settings.tx_base_hz:s->settings.rx_base_hz;
+        if(base&&s->local_tracking)base=(uint32_t)((int64_t)base+(tx?s->tx_dial_hz:s->rx_dial_hz));
+        uint32_t actual=tx?s->applied.tx_hz:s->applied.rx_hz;
+        int32_t corr=tx?s->settings.tx_correction_hz:s->settings.rx_correction_hz;
+        unsigned row=1+tx*2;
+        if(base)o->format(text,32,"%s B %u.%05u",tx?"TX":"RX",(unsigned)(base/1000000u),(unsigned)(base%1000000u/10u));
+        else o->format(text,32,"%s B %s",tx?"TX":"RX",tx&&s->settings.rx_base_hz?"OFF":"---");
+        o->small(text,0,0,row);
+        if(base&&actual&&s->pair_ready&&(!tx||s->applied.tx_enabled))
+            o->format(text,32,"DELTA %+d CORR %+d",(int)((int32_t)actual-(int32_t)base),(int)corr);
+        else o->format(text,32,"DELTA --- CORR %+d",(int)corr);
+        tiny(o,text,0,row+1);
+    }
+    if(s->local_tracking)o->format(text,32,"%s %u %c%c %s",
+        s->dial_mode==1?"INV":s->dial_mode==2?"NORM":s->dial_mode==3?"TX":"PARK",s->step_hz,
+        s->scan_flags&L4S_SCAN_LOW?'L':'-',s->scan_flags&L4S_SCAN_HIGH?'H':'-',
+        s->scan_flags&L4S_SCAN_RUNNING?"RUN":"");
+    else o->format(text,32,"STEP %u Hz",s->step_hz);
+    o->small(text,0,0,5);
+}
+
+static void render_details_page(const L4S_RenderContext *c)
+{
+    const L4S_RenderOps *o=c->ops;
+    const L4S_State *s=c->state;
+    char text[32];o->clear();tracking_header(c,text);details(c,text);
+    tiny(o,s->error?"ERROR - 7:VFO EXIT":s->local_tracking?"UP/DN F:MODE *0:MARK 9:RUN":"DELTA Hz 5:POL 7:VFO 8:CW",0,6);
+    o->blit();
+}
+#endif
+
+
 #if !defined(L4S_RENDER_PAGE) || L4S_RENDER_PAGE == 1
 #define L4S_MENU_DECL static void render_menu_value(const L4S_RenderOps *o,const L4S_MenuState *m,unsigned item,char *text,unsigned size)
 #define L4S_MENU_FORMAT o->format
@@ -68,10 +133,6 @@ static void render_storage(const L4S_RenderContext *c)
 #if !defined(L4S_RENDER_PAGE) || L4S_RENDER_PAGE == 0
 /* All coordinates refer to the existing 56-pixel content buffer. The
  * eight-pixel system status bar remains owned by the native display. */
-static void tiny(const L4S_RenderOps *o,const char *text,unsigned x,unsigned row)
-{
-    o->smallest(text,x,row*8+1,false,true);
-}
 static void frequency(const L4S_RenderOps *o,const char *label,uint32_t hz,uint8_t mode,
                       unsigned row,bool inverse,bool ready)
 {
@@ -128,44 +189,6 @@ static void polar(const L4S_RenderContext *c,char *text)
     }
     if(s->rssi_dbm!=L4S_RSSI_UNKNOWN){o->format(text,32,"%ddBm",RSSI_DisplayDbm(s->rssi_dbm));tiny(o,text,54,5);}
 }
-static void details(const L4S_RenderContext *c,char *text)
-{
-    const L4S_State *s=c->state;const L4S_RenderOps *o=c->ops;
-    for(unsigned tx=0;tx<2;tx++){
-        uint32_t base=tx?s->settings.tx_base_hz:s->settings.rx_base_hz;
-        if(base&&s->local_tracking)base=(uint32_t)((int64_t)base+(tx?s->tx_dial_hz:s->rx_dial_hz));
-        uint32_t actual=tx?s->applied.tx_hz:s->applied.rx_hz;
-        int32_t corr=tx?s->settings.tx_correction_hz:s->settings.rx_correction_hz;
-        unsigned row=1+tx*2;
-        if(base)o->format(text,32,"%s B %u.%05u",tx?"TX":"RX",(unsigned)(base/1000000u),(unsigned)(base%1000000u/10u));
-        else o->format(text,32,"%s B %s",tx?"TX":"RX",tx&&s->settings.rx_base_hz?"OFF":"---");
-        o->small(text,0,0,row);
-        if(base&&actual&&s->pair_ready&&(!tx||s->applied.tx_enabled))
-            o->format(text,32,"DELTA %+d CORR %+d",(int)((int32_t)actual-(int32_t)base),(int)corr);
-        else o->format(text,32,"DELTA --- CORR %+d",(int)corr);
-        tiny(o,text,0,row+1);
-    }
-    if(s->local_tracking)o->format(text,32,"%s %u %c%c %s",
-        s->dial_mode==1?"INV":s->dial_mode==2?"NORM":s->dial_mode==3?"TX":"PARK",s->step_hz,
-        s->scan_flags&L4S_SCAN_LOW?'L':'-',s->scan_flags&L4S_SCAN_HIGH?'H':'-',
-        s->scan_flags&L4S_SCAN_RUNNING?"RUN":"");
-    else o->format(text,32,"STEP %u Hz",s->step_hz);
-    o->small(text,0,0,5);
-}
-static void utc_label(const L4S_RenderContext *c,char *text)
-{
-    const L4S_RenderOps *o=c->ops;
-    if(c->utc_ms){
-        /* Valid UTC anchors (2020–2100) have a high word below one day. */
-        uint32_t m=(uint32_t)(c->utc_ms>>32),low=(uint32_t)c->utc_ms;
-        for(unsigned i=0;i<32;i++){
-            m=(m<<1)|(low>>31);low<<=1;
-            if(m>=86400000u)m-=86400000u;
-        }
-        o->format(text,32,"%02u:%02uZ",(unsigned)(m/3600000u),(unsigned)(m/60000u%60u));
-    }else o->format(text,32,"--:--Z");
-    tiny(o,text,88,0);
-}
 static void render_status(const L4S_RenderContext *c)
 {
     const L4S_State *s=c->state;const L4S_RenderOps *o=c->ops;
@@ -184,13 +207,12 @@ static void render_status(const L4S_RenderContext *c)
         o->small("USB:ONLINE TRACK",0,127,5);
         o->small("EXIT:BACK",0,127,6);o->blit();return;
     }
-    o->format(text,sizeof(text),"%.16s",(s->context_valid||s->local_tracking)&&s->satellite_name[0]?s->satellite_name:"L4S SATELLITE");
-    tiny(o,text,0,0);tiny(o,s->local_tracking?"INT":"EXT",68,0);utc_label(c,text);
+    tracking_header(c,text);
     bool hold=s->tx_window_open;
     unsigned view=hold?0:s->tracking_view;
-    if(view){
-        if(view==1)polar(c,text);else details(c,text);
-        tiny(o,s->error?"ERROR - 7:VFO EXIT":view==1?"POLAR 6:DEL 7:VFO 8:CW":s->local_tracking?"UP/DN F:MODE *0:MARK 9:RUN":"DELTA Hz 5:POL 7:VFO 8:CW",0,6);
+    if(view==1){
+        polar(c,text);
+        tiny(o,s->error?"ERROR - 7:VFO EXIT":"POLAR 6:DEL 7:VFO 8:CW",0,6);
         o->blit();return;
     }
     bool ready=s->pair_ready||hold;

@@ -22,7 +22,7 @@ typedef struct {
     void (*inverse)(const char *,uint8_t,uint8_t,bool,bool,uint8_t);
 } L4S_RenderOps;
 typedef struct {
-    uint8_t action; /* 0 render, 1 menu key (separate call layout) */
+    uint8_t action; /* 0 render, 1 menu key (separate layout), 2 details */
     const L4S_State *state;
     const L4S_MenuState *menu;
     const L4S_Store *store;

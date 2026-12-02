@@ -27,8 +27,15 @@ static void operator_key(L4S_OperatorCall *q)
         else if(key==KEY_MENU){q->result=OP_DIAL;q->argument=EPH_DIAL_DIRECT;}
         return;
     }
+    if(view==L4S_VIEW_INPUT){
+        if(key==KEY_UP)s->cw_pending=(s->cw_pending+1)%12;
+        else if(key==KEY_DOWN)s->cw_pending=(s->cw_pending+11)%12;
+        else if(key==KEY_MENU)q->result=OP_INPUT;
+        else if(key==KEY_EXIT)s->tracking_view=L4S_VIEW_CW;
+        return;
+    }
     if(view==L4S_VIEW_CW){
-        if(key==KEY_F&&!q->held){q->result=OP_INPUT;return;}
+        if(key==KEY_F&&!q->held){s->cw_pending=s->cw_source;s->tracking_view=L4S_VIEW_INPUT;return;}
         if(key==KEY_EXIT){s->tracking_view=L4S_VIEW_VFO;return;}
         if(s->cw_source==11){
             /* Explicit commit with UP, or wait 700 ms / change digit. */

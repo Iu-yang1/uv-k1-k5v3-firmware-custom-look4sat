@@ -26,7 +26,7 @@ enum {
     L4S_NOT_READY, L4S_TIMEOUT
 };
 enum { L4S_FM, L4S_AM, L4S_USB, L4S_CW_MODE };
-enum { L4S_TX_OFF, L4S_TX_VOICE, L4S_TX_CW, L4S_TX_LOCAL };
+enum { L4S_TX_OFF, L4S_TX_VOICE, L4S_TX_CW, L4S_TX_LOCAL, L4S_TX_MANUAL };
 enum { L4S_SCAN_LOW=1, L4S_SCAN_HIGH=2, L4S_SCAN_RUNNING=4 };
 enum { L4S_CW_IDLE, L4S_CW_QUEUED, L4S_CW_SENDING, L4S_CW_DONE, L4S_CW_CANCELLED, L4S_CW_FAILED };
 enum { L4S_CAP_PAIR = 1u, L4S_CAP_PTT = 2u, L4S_CAP_CW = 4u, L4S_CAP_TONE = 8u,
@@ -99,13 +99,15 @@ typedef struct {
     /* UI scratch is independent of the persistent profile and macro transactions. */
     uint32_t entry_value, entry_tick;
     uint16_t dial_step_hz;
-    uint8_t entry_len, cw_source, text_len, text_key, text_cycle;
+    uint8_t entry_len, cw_source, cw_pending, text_len, text_key, text_cycle;
     char cw_text[33];
 } L4S_State;
 
 static inline bool L4S_Tracking(const L4S_State *s){return s->session || s->local_tracking;}
 bool L4S_StartLocal(L4S_State *s,uint32_t now);
 void L4S_ResetOperator(L4S_State *s);
+uint8_t L4S_BeginManualCw(L4S_State *s,uint32_t now);
+void L4S_EndManualCw(L4S_State *s);
 void L4S_Init(L4S_State *s, const L4S_Ops *ops);
 void L4S_Tick(L4S_State *s, uint32_t now);
 void L4S_Abort(L4S_State *s, uint8_t reason);

@@ -523,7 +523,7 @@ bool CW_KeyInputLockedOut(bool pressed)
 void CW_ReadKeys(CW_Input *in)
 {
 #ifdef ENABLE_L4S_CONTROL
-    if (L4S_BlockPhysicalPtt()) { memset(in,0,sizeof(*in)); return; }
+    if (L4S_BlockPhysicalPtt() && !L4S_ManualCwEnabled()) { memset(in,0,sizeof(*in)); return; }
 #endif
     bool n_dit = false;
     bool n_dah = false;

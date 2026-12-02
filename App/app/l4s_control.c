@@ -20,6 +20,7 @@ extern const FW_CodeImage l4s_render_images[L4S_RENDER_COUNT];
 #include "app/chFrScanner.h"
 #include "app/cwapp.h"
 #include "app/cwkeyer.h"
+#include "app/cwhardware.h"
 #include "app/cwguard.h"
 #include "app/cwmacro.h"
 #include "app/cpo.h"
@@ -55,7 +56,7 @@ static bool key_release_latch;
 static uint8_t requested_page;
 static uint32_t last_display_ms;
 static bool ptt_raw, ptt_down;
-static bool local_ptt_request;
+static bool local_ptt_request, manual_release;
 static uint32_t ptt_changed_ms;
 static volatile bool usb_lost;
 static L4S_MenuState menu;
@@ -96,6 +97,43 @@ static __attribute__((noinline)) bool transaction_busy(void) {
     return eph_busy(&eph)||L4S_StoreBusy(&store)||L4S_MacrosBusy(&macros);
 }
 bool L4S_BlockPhysicalPtt(void) { return L4S_Active() || release_latch || transaction_busy(); }
+bool L4S_ManualCwEnabled(void)
+{
+    return L4S_Active() && state.tracking_view==L4S_VIEW_CW &&
+        state.tx_mode==L4S_CW_MODE && state.cw_source!=11 &&
+        !state.menu_open && !state.store_busy && !gCW_PlaybackActive &&
+        (!state.owner||state.owner==L4S_TX_MANUAL);
+}
+static bool manual_input_closed(void)
+{
+    bool dit=false,dah=false;
+    const uint8_t mode=gEeprom.CW_KEY_INPUT;
+    if(mode&CW_KEY_FLAG_USB_PORT)CW_ReadUSBPaddleRaw(&dit,&dah);
+    else if(!CW_ReadKeysForMode(mode,&dit,&dah))dit=GPIO_IsPttPressed();
+    return dit||dah;
+}
+bool L4S_ManualCwPoll(void)
+{
+    if(!L4S_ManualCwEnabled())return false;
+    if(manual_release){
+        if(manual_input_closed())return false;
+        manual_release=false;CW_KeyerResetRuntime();
+    }
+    return true;
+}
+bool L4S_ManualCwGate(void)
+{
+    if(!L4S_ManualCwEnabled()||manual_release)return false;
+    if(state.owner==L4S_TX_MANUAL)return true;
+    if(release_latch||gEeprom.KEY_LOCK||CW_GuardIsLocked()||gBatteryDisplayLevel==0||
+       gBatteryDisplayLevel>6||(gTxVfo->BUSY_CHANNEL_LOCK&&(g_SquelchLost||gCurrentFunction==FUNCTION_RECEIVE)))
+        state.error=L4S_TX_REJECTED;
+    else state.error=L4S_BeginManualCw(&state,millis());
+    if(!state.error){
+        gTxTimeoutReached=false;RADIO_SetVfoState(VFO_STATE_NORMAL);return true;
+    }
+    manual_release=true;CW_KeyerResetRuntime();gUpdateDisplay=true;return false;
+}
 const L4S_Store *L4S_GetStore(void) {return &store;}
 const L4S_Macros *L4S_GetMacros(void) {return &macros;}
 void L4S_RecordLinkError(bool crc) {if(crc)state.crc_errors++;else state.length_errors++;}
@@ -111,6 +149,7 @@ static uint8_t tx_state(void)
 
 static void stop_tx(void)
 {
+    if(state.owner==L4S_TX_MANUAL){manual_release=true;CW_KeyerResetRuntime();}
     CW_StopPlayback();
     if (gCW_State != CW_INACTIVE) CW_EndTxNow();
     /* Emergency/remote release must not extend TX with Roger/CTCSS tails. */
@@ -150,7 +189,7 @@ static bool enter(void)
     gEeprom.VfoInfo[0]=original_rx; gEeprom.VfoInfo[1]=original_tx;
     gEeprom.TX_VFO=1; gEeprom.CROSS_BAND_RX_TX=CROSS_BAND_CHAN_B;
     gEeprom.DUAL_WATCH=DUAL_WATCH_OFF; gEeprom.BATTERY_SAVE=0;
-    gEeprom.VOX_SWITCH=false; gEeprom.CW_KEY_INPUT=CW_KEY_INPUT_HANDKEY;
+    gEeprom.VOX_SWITCH=false; gEeprom.CW_KEY_INPUT=CW_KEY_INPUT_HANDKEY;manual_release=true;
     gEeprom.CW_BREAKIN_ENABLE=true; gCW_CrossMode=false;
     gScanStateDir=SCAN_OFF; gScheduleScanListen=gScheduleDualWatch=false;
     gVfoConfigureMode=VFO_CONFIGURE_NONE;
@@ -190,6 +229,7 @@ static void leave(void)
     memcpy(gEeprom.VfoInfo,saved.vfo,sizeof(saved.vfo));
     gEeprom.TX_VFO=saved.tx_vfo; gEeprom.CROSS_BAND_RX_TX=saved.cross;
     gEeprom.DUAL_WATCH=saved.dual; gEeprom.BATTERY_SAVE=saved.battery_save;
+    CW_KeyerReconfigure(false);
     gEeprom.VOX_SWITCH=saved.vox; gEeprom.CW_KEY_INPUT=saved.key_input;
     gEeprom.CW_KEY_WPM=saved.wpm; gEeprom.CW_BREAKIN_ENABLE=saved.breakin;
     gEeprom.CW_TONE_FREQUENCY=saved.pitch; gEeprom.CW_SIDETONE_LEVEL=saved.volume;
@@ -284,6 +324,7 @@ static __attribute__((noinline)) void apply_cw_config(const L4S_UserConfig *c)
 {
     gEeprom.CW_KEY_WPM=c->wpm;gEeprom.CW_TONE_FREQUENCY=c->pitch;gEeprom.CW_SIDETONE_LEVEL=L4S_NativeSidetoneLevel(c->volume);
     gEeprom.CW_HANG_10MS=c->cw_hang?c->cw_hang:30;gEeprom.CW_KEYER_MODE=c->cw_hang?c->cw_keyer:1;gEeprom.CW_FARNSWORTH_WPM=c->cw_spacing;
+    CW_UpdateWPM();
 }
 static bool apply_user_config(const L4S_UserConfig *c)
 {
@@ -548,6 +589,9 @@ void L4S_ControlTick(void)
         }
     }
     if (release_latch && !GPIO_IsPttPressed()) release_latch=false;
+    if(state.owner==L4S_TX_MANUAL&&gCW_State==CW_INACTIVE&&CW_KeyerIsIdle()){
+        L4S_EndManualCw(&state);last_eph_tick=millis()-250;
+    }
     if (L4S_Active()) {
         const bool timed_out = state.tx_window_open && (uint32_t)(millis()-state.tx_started) >=
             ((uint32_t)gEeprom.TX_TIMEOUT_TIMER+1)*5000u;
@@ -555,6 +599,7 @@ void L4S_ControlTick(void)
             L4S_StopTx(&state,L4S_TIMEOUT);
         }
         const bool physical=GPIO_IsPttPressed();
+        if(L4S_ManualCwEnabled())ptt_down=ptt_raw=physical;
         if (physical!=ptt_raw) { ptt_raw=physical; ptt_changed_ms=millis(); }
         if (physical!=ptt_down && (!physical || (uint32_t)(millis()-ptt_changed_ms)>=30u)) {
             ptt_down=physical;
@@ -638,12 +683,16 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
             }
             return true;
         }
-        if(key==KEY_SIDE1){if(!state.tx_window_open&&can_retune()){if(pressed){gMonitor=true;APP_StartListening(FUNCTION_MONITOR);}else setup_receive();}return true;}
+        if(key==KEY_SIDE1){if(L4S_ManualCwEnabled()&&(gEeprom.CW_KEY_INPUT&CW_KEY_FLAG_SIDE1))return true;if(!state.tx_window_open&&can_retune()){if(pressed){gMonitor=true;APP_StartListening(FUNCTION_MONITOR);}else setup_receive();}return true;}
         if(pressed&&!held&&key>=KEY_1&&key<=KEY_4&&state.tx_mode==L4S_CW_MODE&&
             (state.tracking_view==L4S_VIEW_VFO||(state.tracking_view==L4S_VIEW_CW&&state.cw_source!=11))){
             uint8_t text[L4S_MACRO_TEXT];uint8_t n=L4S_MacrosRead(&macros,key-KEY_1,text);
             state.error=n?L4S_LocalCw(&state,text,n,millis()):L4S_NOT_READY;
             if(state.error==L4S_ACCEPTED)state.error=0;
+            gUpdateDisplay=true;return true;
+        }
+        if(pressed && state.tx_window_open && state.tracking_view==L4S_VIEW_CW){
+            if(key==KEY_EXIT)L4S_StopTx(&state,L4S_CANCELLED);
             gUpdateDisplay=true;return true;
         }
         if(pressed){
@@ -662,8 +711,17 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
                 if(result==L4S_ACCEPTED){state.text_len=0;state.cw_text[0]=0;}
             }else if(q.result==OP_STOP)L4S_StopTx(&state,L4S_CANCELLED);
             else if(q.result==OP_INPUT){
-                /* Physical key mode activation is performed by the NR7Y adapter. */
-                state.cw_source=state.cw_source==11?0:11;state.text_key=255;
+                const uint8_t source=state.cw_pending;
+                const uint8_t mode=source==11?CW_KEY_INPUT_HANDKEY:CW_KEY_INPUT_menu_to_bitmap[source];
+                if((mode&CW_KEY_FLAG_USB_PORT)&&!state.local_tracking)state.error=L4S_UNSUPPORTED;
+                else if(GPIO_IsPttPressed()||!CW_CheckKeyerInputs(mode))state.error=L4S_TX_REJECTED;
+                else{
+                    gEeprom.CW_KEY_INPUT=mode;
+                    state.cw_source=source;state.text_key=255;
+                    manual_release=true;state.error=0;state.tracking_view=L4S_VIEW_CW;
+                }
+                CW_KeyerReconfigure(false);
+                if(state.tx_mode==L4S_CW_MODE)CW_KeyerActivateNow();
             }else{
                 uint8_t shortcut=q.result==OP_MENU?0:q.result==OP_CW_MENU?6:q.result==OP_CAL?10:
                     q.result==OP_NONE?L4S_ShortcutMenuIndex(key):255;

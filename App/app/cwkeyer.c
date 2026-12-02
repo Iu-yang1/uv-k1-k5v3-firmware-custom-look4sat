@@ -24,6 +24,11 @@
 #include "app/cwkeyer.h"
 #include "app/cwhardware.h"
 #include "app/cwmacro.h"
+#ifdef ENABLE_L4S_CONTROL
+#include "app/l4s_control.h"
+static uint32_t l4s_hand_edge;
+static uint8_t l4s_hand_phase;
+#endif
 #include "audio.h"
 #include "settings.h"
 #include "misc.h"
@@ -158,6 +163,9 @@ void CW_KeyerResetRuntime(void)
     s_active_is_dit = false;
     s_pending_alternate = false;
     s_last_handkey_ptt = false;
+#ifdef ENABLE_L4S_CONTROL
+    l4s_hand_phase=0;
+#endif
     s_handkey_release_pending = false;
     s_handkey_release_pending_since_ms = 0;
     s_bug_state = BUG_STATE_IDLE;
@@ -456,6 +464,7 @@ void CW_PlaybackExtendElement(uint32_t setup_ms)
 
 // Stop playback immediately (user interrupted)
 #ifdef ENABLE_L4S_CONTROL
+void CW_KeyerActivateNow(void){CW_KeyerInit();}
 bool CW_StartRemoteTextPlayback(const uint8_t *text, uint8_t length)
 {
     if (!length || length >= sizeof(s_playback_buf) || gCW_Recording || gCW_PlaybackActive) return false;
@@ -827,6 +836,24 @@ CW_Action_t ptt_action(void)
         action = CW_ACTION_CARRIER_HOLD_ON;
     }
 
+#ifdef ENABLE_L4S_CONTROL
+    /* Reuse NR7Y's decoder for straight-key/PTT elements; do not alter
+       the standard handkey mode outside the satellite workbench. */
+    if(L4S_ManualCwEnabled()){
+        uint32_t now=millis(),elapsed=now-l4s_hand_edge;
+        uint32_t dit=s_dit_count;
+        if(action==CW_ACTION_CARRIER_ON){
+            l4s_hand_edge=now;l4s_hand_phase=1;
+        }else if(action==CW_ACTION_CARRIER_OFF&&l4s_hand_phase==1){
+            if(elapsed>=dit/4u)CW_EncoderProcessElement(elapsed<2u*dit?CW_ELEMENT_DIT:CW_ELEMENT_DAH);
+            l4s_hand_edge=now;l4s_hand_phase=2;
+        }else if(!ptt&&l4s_hand_phase==2&&elapsed>=3u*dit){
+            CW_EncoderProcessElement(CW_ELEMENT_INTER_CHAR_SPACE);l4s_hand_phase=3;
+        }else if(!ptt&&l4s_hand_phase==3&&elapsed>=7u*dit){
+            CW_EncoderProcessElement(CW_ELEMENT_INTER_WORD_SPACE);l4s_hand_phase=0;
+        }
+    }
+#endif
     s_last_handkey_ptt = ptt;
     return action;
 }

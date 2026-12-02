@@ -108,7 +108,7 @@ void CW_AppUpdate(void)
 {
 #ifdef ENABLE_L4S_CONTROL
     /* Session PTT is debounced/owned by L4S; never let the handkey path rekey independently. */
-    if (L4S_Active() && !gCW_PlaybackActive) {
+    if (L4S_Active() && !gCW_PlaybackActive && !L4S_ManualCwPoll()) {
         CW_GuardEvent_t idle_guard;
         CW_Guard_Filter(CW_ACTION_NONE,millis(),&idle_guard);
         return;
@@ -228,6 +228,10 @@ void CW_AppUpdate(void)
 		action = CW_ACTION_NONE;
 	}
 
+#ifdef ENABLE_L4S_CONTROL
+    if(L4S_Active()&&!fromPlayback&&(action==CW_ACTION_CARRIER_ON||action==CW_ACTION_CARRIER_HOLD_ON)&&!L4S_ManualCwGate())
+        return;
+#endif
 	// ---- RF transmit path ----
 	switch (action)
 	{

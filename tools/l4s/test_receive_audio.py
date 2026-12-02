@@ -54,6 +54,7 @@ static bool tx_busy;
 static int gCW_State;
 static bool gFlagEndTransmission;
 static bool can_retune(void) {return !tx_busy;}
+static void CW_UpdateWPM(void) {}
 static unsigned regs[256],listen_calls,gSetting_set_audio_fm,gSetting_set_audio_am;
 static bool gSetting_set_rxg;
 static const unsigned afDacGainRegSpec=0x48,afcDisableRegSpec=0x73;

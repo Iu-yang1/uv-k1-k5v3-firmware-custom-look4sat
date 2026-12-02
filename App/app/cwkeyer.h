@@ -95,6 +95,7 @@ void CW_PlaybackExtendElement(uint32_t setup_ms);
 void CW_StopPlayback(void);
 
 #ifdef ENABLE_L4S_CONTROL
+void CW_KeyerActivateNow(void);
 bool CW_StartRemoteTextPlayback(const uint8_t *text, uint8_t length);
 uint8_t CW_TextPlaybackPosition(void);
 #endif

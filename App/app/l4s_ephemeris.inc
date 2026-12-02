@@ -58,7 +58,7 @@ static void eph_tune(L4S_EphCall *q)
         d=(int32_t)(s->entry_value*10u)-(int32_t)base-dial;
     }else{q->result=L4S_UNSUPPORTED;return;}
     if(!s->settings.rx_base_hz||(s->dial_mode==3&&!s->settings.tx_base_hz)){q->result=L4S_NOT_READY;return;}
-    int32_t r=s->rx_dial_hz,t=s->tx_dial_hz;
+    int64_t r=s->rx_dial_hz,t=s->tx_dial_hz;
     if(s->dial_mode!=3)r+=d;
     if(s->settings.tx_base_hz){
         if(s->dial_mode==1)t-=d;
@@ -152,9 +152,10 @@ static void eph_tracking(L4S_EphCall *q) {
         L4S_EphDoppler(rx,point.velocity_half_mps,false,&dr);
         L4S_EphDoppler(tx,point.velocity_half_mps,true,&dt);
     }
+    const uint16_t step=s->dial_step_hz&&s->dial_step_hz<s->step_hz?s->dial_step_hz:s->step_hz;
     L4S_Pair pair={.revision=s->applied.revision+1,.tx_enabled=tx!=0};
-    if(!L4S_EphTarget(rx,dr,s->settings.rx_correction_hz,s->step_hz,&pair.rx_hz)||
-       (tx&&!L4S_EphTarget(tx,dt,s->settings.tx_correction_hz,s->step_hz,&pair.tx_hz))||
+    if(!L4S_EphTarget(rx,dr,s->settings.rx_correction_hz,step,&pair.rx_hz)||
+       (tx&&!L4S_EphTarget(tx,dt,s->settings.tx_correction_hz,step,&pair.tx_hz))||
        !s->ops->validate_pair(&pair)){q->result=L4S_RANGE;return;}
     if(!s->pair_ready||pair.rx_hz!=s->applied.rx_hz||pair.tx_hz!=s->applied.tx_hz||
        pair.tx_enabled!=s->applied.tx_enabled){

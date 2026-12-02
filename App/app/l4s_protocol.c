@@ -68,9 +68,27 @@ void L4S_Abort(L4S_State *s, uint8_t reason)
 
 void L4S_StopTx(L4S_State *s, uint8_t reason) { stop(s,reason); }
 
+uint8_t L4S_BeginManualCw(L4S_State *s,uint32_t now)
+{
+    if(!L4S_Tracking(s))return L4S_BAD_SESSION;
+    if(s->owner==L4S_TX_MANUAL)return L4S_APPLIED;
+    if(s->tx_window_open||s->owner||s->menu_open||s->store_busy||s->ops->tx_state())return L4S_BUSY;
+    if(!s->pair_ready||!s->mode_ready||!s->applied.tx_enabled)return L4S_NOT_READY;
+    if(s->tx_mode!=L4S_CW_MODE)return L4S_UNSUPPORTED;
+    s->scan_flags&=~L4S_SCAN_RUNNING;s->owner=L4S_TX_MANUAL;
+    s->tx_window_open=true;s->tx_started=now;s->error=0;
+    s->cw_state=L4S_CW_IDLE;s->cw_length=0;
+    return L4S_APPLIED;
+}
+void L4S_EndManualCw(L4S_State *s)
+{
+    if(s->owner==L4S_TX_MANUAL){
+        s->owner=L4S_TX_OFF;s->tx_window_open=false;s->pair_ready=false;
+    }
+}
 void L4S_ResetOperator(L4S_State *s)
 {
-    s->dial_mode=s->scan_flags=s->cw_source=s->text_len=s->entry_len=0;
+    s->dial_mode=s->scan_flags=s->cw_source=s->cw_pending=s->text_len=s->entry_len=0;
     s->rx_dial_hz=s->tx_dial_hz=0;s->dial_step_hz=0;s->cw_text[0]=0;s->text_key=255;
 }
 bool L4S_StartLocal(L4S_State *s,uint32_t now)
@@ -122,6 +140,8 @@ void L4S_Tick(L4S_State *s, uint32_t now)
             s->ops->stop(); s->owner = L4S_TX_OFF; s->cw_state = L4S_CW_DONE;
             if(s->local_macro)stop(s,0);
         } else s->cw_state = L4S_CW_SENDING;
+    } else if(s->owner==L4S_TX_MANUAL && s->ops->cw_failed()) {
+        stop(s,L4S_TX_REJECTED);
     } else if ((s->owner == L4S_TX_VOICE || s->owner == L4S_TX_LOCAL) && s->ops->tx_state() == L4S_TX_OFF) {
         stop(s, L4S_TX_REJECTED);
     }
@@ -134,7 +154,7 @@ static size_t snapshot(L4S_State *s, uint8_t *p)
     L4S_Write32(p+12, 0); /* Reserved; frequency changes are never queued during TX. */
     p[16] = s->rx_mode; p[17] = s->tx_mode; p[18] = s->applied.tx_enabled;
     p[19] = s->ops->tx_state();
-    if (s->owner==L4S_TX_LOCAL) p[19]=L4S_TX_LOCAL;
+    if (s->owner==L4S_TX_LOCAL||s->owner==L4S_TX_MANUAL) p[19]=L4S_TX_LOCAL;
     if (!p[19] && s->tx_window_open) p[19]=L4S_TX_CW;
     p[20] = s->cw_state;
     p[21] = s->cw_state == L4S_CW_DONE ? s->cw_length : s->ops->cw_progress();

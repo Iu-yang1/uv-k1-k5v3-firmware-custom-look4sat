@@ -109,8 +109,14 @@ static void render_menu(const L4S_RenderContext *c)
 static void render_operator(const L4S_RenderContext *c)
 {
     const L4S_State *s=c->state;const L4S_RenderOps *o=c->ops;
+    static const char *const input[]={"PTT","PORT KEY","BUTTONS","BTN REV","PORT","PORT REV","BOTH","BOTH REV","USB","USB REV","USB KEY","TEXT"};
     char text[32];o->clear();tracking_header(c,text);
-    if(s->tracking_view==L4S_VIEW_MENU){
+    if(s->tracking_view==L4S_VIEW_INPUT){
+        o->small("CW KEY INPUT",0,127,1);
+        o->large(input[s->cw_pending<=11?s->cw_pending:0],0,127,3,8);
+        tiny(o,s->error?"INPUT ERROR":!s->local_tracking&&s->cw_pending>=8&&s->cw_pending<=10?"USB OFFLINE ONLY":"UP/DN:SELECT",0,5);
+        tiny(o,"M:SET X:BACK",0,6);
+    }else if(s->tracking_view==L4S_VIEW_MENU){
         o->small("1 RADIO SETTINGS",0,0,1);o->small("2 LINEAR TUNE",0,0,2);
         o->small("3 CW PANEL",0,0,3);o->small("4 CW SETTINGS",0,0,4);
         o->small("5 CAL / PROFILE",0,0,5);o->small("EXIT:VFO",0,127,6);
@@ -121,7 +127,6 @@ static void render_operator(const L4S_RenderContext *c)
         o->small("8 OR 9 DIGITS",0,127,5);
         tiny(o,"M:SET DN:DEL X:BACK",0,6);
     }else{
-        static const char *const input[]={"PTT","PORT KEY","BUTTONS","BTN REV","PORT","PORT REV","BOTH","BOTH REV","USB","USB REV","USB KEY","TEXT"};
         o->format(text,32,"RX %u.%05u",(unsigned)(s->applied.rx_hz/1000000u),(unsigned)(s->applied.rx_hz%1000000u/10u));o->small(text,0,0,1);
         o->format(text,32,"TX %u.%05u",(unsigned)(s->applied.tx_hz/1000000u),(unsigned)(s->applied.tx_hz%1000000u/10u));o->small(s->applied.tx_enabled?text:"RX ONLY",0,0,2);
         o->line(0,24,127,24);
@@ -132,7 +137,7 @@ static void render_operator(const L4S_RenderContext *c)
             o->small(tail,0,0,4);tiny(o,"UP:NEXT DN:DEL *:SPACE",0,5);
             tiny(o,"M:SEND F:INPUT X:BACK",0,6);
         }else{
-            o->small(c->cw_tail?c->cw_tail:"",0,0,4);
+            o->small(s->tx_mode!=L4S_CW_MODE?"TX CW REQUIRED":c->cw_tail?c->cw_tail:"",0,0,4);
             tiny(o,"1:F1 2:F2 3:F3 4:F4",0,5);
             tiny(o,s->error?"ERROR X:STOP F:INPUT":"M:SET F:INPUT X:BACK",0,6);
         }

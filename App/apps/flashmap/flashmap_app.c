@@ -35,7 +35,7 @@
 #define CONFIG_COUNT        4u
 #define STATE_FIRST         (CONFIG_FIRST + CONFIG_COUNT)
 #define APP_SLOT_FIRST      (STATE_FIRST + 2u)
-#define APP_SLOT_COUNT      81u
+#define APP_SLOT_COUNT      71u
 #define EXTRA_FIRST         (APP_SLOT_FIRST + APP_SLOT_COUNT)
 #define EPH_FIRST           (EXTRA_FIRST + 1u)
 #define FW_ASSET_FIRST      (EPH_FIRST + 2u)
@@ -151,7 +151,7 @@ _Static_assert(sizeof(state_record_t) == 24u &&
                offsetof(state_record_t, state_crc32) == 20u,
                "multiboot state layout changed");
 _Static_assert(APP_REGION_BASE + APP_SLOT_COUNT * APP_SLOT_STRIDE ==
-               0x1A4000u,
+               0x190000u,
                "app slots must end where extra assets start");
 _Static_assert(FW_ASSET_REGION_BASE + FW_ASSET_COUNT * FW_ASSET_SLOT_SIZE ==
                SONIC_REGION_BASE,
@@ -314,7 +314,7 @@ static void entry_range(uint16_t entry, uint32_t *start, uint32_t *end)
         *start = APP_REGION_BASE + (uint32_t)(entry - APP_SLOT_FIRST) * APP_SLOT_STRIDE;
         *end = *start + APP_SLOT_STRIDE - 1u;
     } else if (entry < EPH_FIRST) {
-        *start=0x1A4000u;*end=0x1A9FFFu;
+        *start=0x190000u;*end=0x1A9FFFu;
     } else if (entry < FW_ASSET_FIRST) {
         *start = 0x1AA000u + (uint32_t)(entry - EPH_FIRST) * 0x10000u;
         *end = *start + 0xFFFFu;

@@ -1,3 +1,13 @@
+# Look4Sat L4S V2.0.0
+
+**[Open L4S UV Studio (web installer)](https://iu-yang1.github.io/uv-k1-k5v3-firmware-custom-look4sat/)** · [Latest firmware release](https://github.com/Iu-yang1/uv-k1-k5v3-firmware-custom-look4sat/releases/latest) · [V2 migration and offline tracking](docs/l4s-offline-ephemeris.md)
+
+Use the L4S installer for 24 KiB firmware asset packages. Before upgrading from 84/100-slot firmware, export and clear retired slots 82–100 using the old compatible installer. Use Chrome or Edge with Web Serial, and use the bootloader firmware-upgrade flow for the initial V2 installation. Physical USB/SPI/RF validation remains outstanding.
+
+**[在线刷机工具 / L4S UV Studio](https://iu-yang1.github.io/uv-k1-k5v3-firmware-custom-look4sat/)**：支持 V2 24 KiB 资源包及动态 App 槽位识别；首次升级前备份并迁移旧槽位 82–100。旧版 UV Studio 不支持超出 16 KiB 的资源包。
+
+---
+
 # Look4Sat L4S firmware 1.0.4 — F4HWN 6.3.0
 
 > **CW USB RX / CW TX and MAIN TX DUAL RX hardware-validation iteration.** [v1.0.4 release notes](docs/l4s-v1.0.4-release.md).

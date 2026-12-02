@@ -1,0 +1,73 @@
+name: Publish L4S UV Studio Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/uvstudio/**'
+      - '.github/workflows/uvstudio-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uvstudio-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: armel/armel.github.io
+          ref: 5ef48d550c0b805cad6db007471ee61de091f866
+          path: upstream-site
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Prepare and verify L4S Studio
+        run: |
+          python3 tools/uvstudio/prepare_pages.py upstream-site/uvstudio
+          node --check upstream-site/uvstudio/js/flash.js
+          node --check upstream-site/uvstudio/js/firmware-package.js
+          node tools/uvstudio/test_capacity.mjs upstream-site/uvstudio/js/flash.js
+      - name: Archive standalone static site
+        uses: actions/upload-artifact@v4
+        with:
+          name: uvstudio-l4s-pages
+          path: upstream-site/uvstudio/
+          if-no-files-found: error
+          include-hidden-files: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: upstream-site/uvstudio
+  deploy:
+    if: github.repository == 'Iu-yang1/uv-k1-k5v3-firmware-custom-look4sat' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - name: Deploy static UV Studio
+        id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Verify published site and parser
+        env:
+          SITE: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 8 --retry-all-errors --retry-delay 5 "${SITE%/}/" -o /tmp/l4s-index.html
+          grep -F 'L4S edition' /tmp/l4s-index.html
+          curl --fail --silent --show-error --location "${SITE%/}/js/firmware-package.js" -o /tmp/l4s-package.js
+          grep -F 'const ZONE_SIZE = 0x6000;' /tmp/l4s-package.js

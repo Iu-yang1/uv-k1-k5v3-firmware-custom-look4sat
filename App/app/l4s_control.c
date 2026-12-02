@@ -556,7 +556,13 @@ void L4S_ControlTick(void)
     } else ptt_down=ptt_raw=GPIO_IsPttPressed();
     L4S_Tick(&state,millis());
     if (gScreenToDisplay==DISPLAY_L4S && (uint32_t)(millis()-last_display_ms)>=250u) {
-        last_display_ms=millis(); gUpdateDisplay=true; gUpdateStatus=true;
+        last_display_ms=millis();
+        if(!L4S_Active()&&state.cached_preview){
+            uint64_t utc=L4S_GetUtc();
+            if(!utc||utc>=eph.pass.start_ms+eph.pass.duration_ms)select_cached(0);
+            else state.pass_seconds=utc<eph.pass.start_ms?(uint32_t)(eph.pass.start_ms-utc)/1000u+1u:0;
+        }
+        gUpdateDisplay=true; gUpdateStatus=true;
     }
 }
 
@@ -642,7 +648,7 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
         uint8_t shortcut=key==KEY_8?6:L4S_ShortcutMenuIndex(key);
         if(pressed&&!held&&shortcut!=255&&state.mode_ready){
             menu=(L4S_MenuState){.draft=state.settings,.open=true,.arm_next=state.arm_next,.step_hz=state.step_hz,
-                .correction_step_hz=state.correction_step_hz,.index=shortcut};
+                .correction_step_hz=state.correction_step_hz,.index=shortcut,.cw_only=key==KEY_8};
             state.menu_open=true;gUpdateDisplay=true;return true;
         }
         if (key==KEY_MENU && pressed) {

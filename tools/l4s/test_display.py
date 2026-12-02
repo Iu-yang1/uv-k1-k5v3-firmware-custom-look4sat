@@ -94,7 +94,7 @@ class DisplayTest(unittest.TestCase):
         self.assertIn('T67.0',self.render()[6])
         self.send(MODE,b'\3\3\0')
         self.assertIn('CW',self.render()[4]);self.assertIn('USB',self.render()[2])
-        self.assertIn('Toff Roff',self.render()[6])
+        self.assertIn('1-4:MAC',self.render()[6])
 
     def test_native_digit_families_and_10hz_boundaries(self):
         self.send(MODE,b'\0\0\0')
@@ -133,6 +133,27 @@ class DisplayTest(unittest.TestCase):
         lib.Host_Key(7,True);lib.Host_Key(7,False)
         self.assertIn('RX 435.101',self.render()[1])
 
+    def test_utc_header_and_disconnected_home(self):
+        import datetime
+        utc=int(datetime.datetime(2026,12,2,23,59,tzinfo=datetime.timezone.utc).timestamp()*1000)
+        self.send(0x0714,b'\x01'+struct.pack('<Q',utc))
+        self.assertIn('23:59Z',self.render()[0])
+        self.fw.lib.Host_Tick(60010)
+        lines=self.render()
+        self.assertIn('00:00Z',lines[0])
+        self.assertIn('OFFLINE TRACK',lines[1])
+        self.assertIn('8:GO',lines[4])
+    def test_dedicated_cw_menu_pages_and_live_confirm(self):
+        self.fw.lib.Host_CwMenuOpen()
+        lines=self.render()
+        for item,row in [('CW WPM',1),('CW TONE',2),('CW VOLUME',3),('CW HANG',4),('CW KEYER',5)]:
+            self.assertIn(item,lines[row])
+        self.fw.lib.Host_MenuKey(10)
+        self.fw.lib.Host_MenuKey(11)
+        self.assertTrue(self.fw.lib.Host_MenuKey(10))
+        for _ in range(5):self.fw.lib.Host_MenuKey(12)
+        lines=self.render()
+        self.assertIn('CW SPACING',lines[3]);self.assertIn('RX CW/USB',lines[4]);self.assertIn('APPLY + SAVE',lines[5])
     def test_menu_pages_are_bounded_and_have_power_mode_tone_cw_entries(self):
         self.lib=self.fw.lib
         self.lib.Host_MenuOpen()

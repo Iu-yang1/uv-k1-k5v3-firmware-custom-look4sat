@@ -162,7 +162,11 @@ bool L4S_MenuKey(L4S_MenuState *m,KEY_Code_t key,bool busy)
     }
     if (key!=KEY_UP && key!=KEY_DOWN) return false;
     int direction=key==KEY_UP ? 1 : -1;
-    if (!m->editing) {m->index=change(m->index,-direction,0,L4S_MENU_ITEMS-1,1);return false;}
+    if (!m->editing) {
+        m->index=m->cw_only?L4S_CwMenuItem(change(L4S_CwMenuPosition(m->index),-direction,0,7,1)):
+            change(m->index,-direction,0,L4S_MENU_ITEMS-1,1);
+        return false;
+    }
     m->error=0;
     if(m->index>=14&&m->index<=16&&!m->draft.cw_hang){m->draft.cw_hang=30;m->draft.cw_keyer=1;}
     switch(m->index) {

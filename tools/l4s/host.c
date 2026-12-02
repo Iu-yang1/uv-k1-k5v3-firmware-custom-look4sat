@@ -187,6 +187,7 @@ EXPORT unsigned Host_Leaves(void) { return leaves; }
 EXPORT uint8_t Host_LocalPtt(uint8_t pressed,uint32_t now) { return L4S_LocalPtt(&state,pressed!=0,now); }
 EXPORT bool Host_Key(unsigned key,bool pressed) { return L4S_FilterKey(&state,(KEY_Code_t)key,pressed,&key_latch); }
 EXPORT void Host_MenuOpen(void) { menu=(L4S_MenuState){.draft=state.settings,.open=true,.step_hz=state.step_hz,.correction_step_hz=state.correction_step_hz};state.menu_open=true; }
+EXPORT void Host_CwMenuOpen(void){Host_MenuOpen();menu.cw_only=true;menu.index=6;}
 EXPORT bool Host_MenuKey(unsigned key) {
     bool apply=L4S_MenuKey(&menu,(KEY_Code_t)key,state.tx_window_open);
     state.menu_open=menu.open;return apply;

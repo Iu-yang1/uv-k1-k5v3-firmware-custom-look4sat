@@ -20,7 +20,7 @@ typedef struct {
 } L4S_UserConfig;
 typedef struct {
     L4S_UserConfig draft;
-    bool open, editing, arm_next;
+    bool open, editing, arm_next, cw_only;
     uint8_t index, error;
     uint16_t step_hz;
     uint16_t correction_step_hz;
@@ -46,7 +46,10 @@ uint8_t L4S_SaveSatelliteProfile(const uint8_t key[16], const char *name, const 
 uint8_t L4S_CtcssChoice(uint16_t tenths);
 uint16_t L4S_CtcssValue(uint8_t choice);
 void L4S_FormatTone(uint16_t tenths, char *text, unsigned size);
-/* True on SAVE or confirmation of RX MODE; the controller owns applying each operation. */
+/* The CW subset preserves the full menu's item identifiers. */
+static inline unsigned L4S_CwMenuPosition(unsigned item) {return item<=8?item-6:item-11;}
+static inline unsigned L4S_CwMenuItem(unsigned pos) {return pos<3?pos+6:pos+11;}
+/* True on SAVE or confirmation of a live CW setting; the controller applies it. */
 bool L4S_MenuKey(L4S_MenuState *menu, KEY_Code_t key, bool busy);
 void L4S_MenuValue(const L4S_MenuState *menu, unsigned item, char *text, unsigned size);
 uint8_t L4S_ShortcutMenuIndex(KEY_Code_t key);

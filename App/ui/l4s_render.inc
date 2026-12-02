@@ -19,11 +19,13 @@ static void render_menu(const L4S_RenderContext *c)
     const L4S_RenderOps *o=c->ops;
     o->clear();
     char text[24],value[22];
-    o->small(((menu->index>=6&&menu->index<=8)||(menu->index>=14&&menu->index<=16)) ? "CW SETTINGS" : menu->index>=10&&menu->index<=13 ? "REF MHz / CORR Hz" : "L4S MENU",0,127,0);
-    const unsigned page=menu->index/5*5;
-    const unsigned first=page>L4S_MENU_ITEMS-5 ? L4S_MENU_ITEMS-5 : page;
+    o->small((menu->cw_only||(menu->index>=6&&menu->index<=8)||(menu->index>=14&&menu->index<=16)) ? "CW SETTINGS" : menu->index>=10&&menu->index<=13 ? "REF MHz / CORR Hz" : "L4S MENU",0,127,0);
+    const unsigned position=menu->cw_only?L4S_CwMenuPosition(menu->index):menu->index;
+    const unsigned count=menu->cw_only?8:L4S_MENU_ITEMS;
+    const unsigned page=position/5*5;
+    const unsigned first=page>count-5?count-5:page;
     for(unsigned row=1;row<=5;row++) {
-        const unsigned item=first+row-1;
+        const unsigned item=menu->cw_only?L4S_CwMenuItem(first+row-1):first+row-1;
         render_menu_value(o,menu,item,value,sizeof(value));
         o->format(text,sizeof(text),"%c %s",item==menu->index ? (menu->editing ? '*' : '>') : ' ',value);
         o->small(text,0,0,row);
@@ -170,7 +172,8 @@ static void render_status(const L4S_RenderContext *c)
         o->small("OFFLINE TRACK",0,127,1);
         if(s->cached_preview){
             o->bold(s->satellite_name,0,127,2);
-            o->format(text,sizeof(text),"AOS %u:%02u",(unsigned)(s->pass_seconds/60),(unsigned)(s->pass_seconds%60));
+            if(s->pass_seconds)o->format(text,sizeof(text),"AOS %u:%02u",(unsigned)(s->pass_seconds/60),(unsigned)(s->pass_seconds%60));
+            else o->format(text,sizeof(text),"PASS IN PROGRESS");
             o->small(text,0,127,3);
         }else o->small(c->utc_ms?"NO VALID PASS":"SYNC UTC VIA USB",0,127,3);
         o->small("UP/DN:SELECT 8:GO",0,127,4);
@@ -207,7 +210,8 @@ static void render_status(const L4S_RenderContext *c)
         o->format(timer,sizeof(timer),"%c%02u:%02u",s->pass_phase==1?'A':'L',
             (unsigned)(s->pass_seconds/60>99?99:s->pass_seconds/60),(unsigned)(s->pass_seconds%60));
         const char *status=hold?"HOLD":s->arm_next?"ARM":s->pass_phase==3?"END":s->pass_phase?timer:"MENU";
-        o->format(text,sizeof(text),"T%s R%s %s 8:CW",tx,rx,status);
+        if(s->tx_mode==L4S_CW_MODE)o->format(text,sizeof(text),"1-4:MAC %s 8:CW",status);
+        else o->format(text,sizeof(text),"T%s R%s %s 8:CW",tx,rx,status);
     }
     tiny(o,text,0,6);o->blit();
 }

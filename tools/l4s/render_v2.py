@@ -25,7 +25,7 @@ def png(path, frame):
 
 def main(root):
     root.mkdir(parents=True,exist_ok=True)
-    for name in ("disconnected","fm","cw","tx_hold","rx_only","polar","delta","ghz","seven_segment"):
+    for name in ("disconnected","fm","cw","tx_hold","rx_only","polar","delta","ghz","seven_segment","cw_settings"):
         fw=Firmware()
         lib=fw.lib
         lib.Host_Render.argtypes=[ctypes.c_void_p]
@@ -39,6 +39,7 @@ def main(root):
             assert reply[5] <= 1,(name,cmd,reply[5])
         if name!="disconnected":
             send(OPEN)
+            send(0x0714,b"\x01"+struct.pack("<Q",1796000000000))
             send(PROFILE,b"\x01"+struct.pack("<IIHI",436795000,145850000,100,0))
             send(MODE,bytes([3,3,0]) if name=="cw" else bytes(3))
             send(CONTEXT,struct.pack("<Hh16s",1370,340,b"SO-50"))
@@ -55,6 +56,7 @@ def main(root):
                 key=5 if name=="polar" else 6
                 lib.Host_Key(key,True);lib.Host_Key(key,False)
             if name=="seven_segment":lib.Host_DisplayFont(2)
+            if name=="cw_settings":lib.Host_CwMenuOpen()
         frame=ctypes.create_string_buffer(896)
         assert lib.Host_Render(frame)==0,name
         png(root/(name+".png"),frame.raw)

@@ -100,6 +100,32 @@ uint8_t L4S_LocalPtt(L4S_State *s, bool pressed, uint32_t now)
     return L4S_APPLIED;
 }
 
+/* Online tuning changes RAM first; explicit SAVE still owns flash persistence. */
+uint8_t L4S_LocalTune(L4S_State *s,const L4S_UserConfig *draft)
+{
+    if(!s->session || !s->profile_selected || !s->mode_ready) return L4S_NOT_READY;
+    if(s->store_busy || s->tx_window_open || s->owner || s->ops->tx_state() || !s->ops->can_retune()) return L4S_BUSY;
+    if(!L4S_ValidConfig(draft) || !draft->rx_base_hz || (!!draft->tx_base_hz != !!s->settings.tx_base_hz)) return L4S_RANGE;
+    int32_t rx_delta=(int32_t)draft->rx_base_hz-(int32_t)s->settings.rx_base_hz+
+        draft->rx_correction_hz-s->settings.rx_correction_hz;
+    int32_t tx_delta=(int32_t)draft->tx_base_hz-(int32_t)s->settings.tx_base_hz+
+        draft->tx_correction_hz-s->settings.tx_correction_hz;
+    if(s->pair_ready && (rx_delta || (s->applied.tx_enabled && tx_delta))) {
+        L4S_Pair pair=s->applied;
+        /* Both edit steps are multiples of 10 Hz. The next phone Doppler
+           update recomputes the exact quantized pair from the new reference. */
+        pair.rx_hz+=rx_delta;
+        if(pair.tx_enabled) pair.tx_hz+=tx_delta;
+        if(!s->ops->validate_pair(&pair)) return L4S_RANGE;
+        if(!s->ops->apply_pair(&pair)) return L4S_TX_REJECTED;
+        s->applied=pair;
+    }
+    s->settings.rx_base_hz=draft->rx_base_hz;s->settings.tx_base_hz=draft->tx_base_hz;
+    s->settings.rx_correction_hz=draft->rx_correction_hz;s->settings.tx_correction_hz=draft->tx_correction_hz;
+    s->user_modified=true;s->profile_generation++;
+    return L4S_APPLIED;
+}
+
 void L4S_Tick(L4S_State *s, uint32_t now)
 {
     if (!L4S_Tracking(s)) return;
@@ -203,9 +229,10 @@ static uint8_t execute(L4S_State *s, uint16_t cmd, const uint8_t *p, size_t n)
         if (n) return L4S_BAD_LENGTH;
         L4S_Abort(s, 0); return L4S_APPLIED;
     case L4S_PAIR: {
-        if (n != 13 || p[8] > 1) return L4S_BAD_LENGTH;
+        if ((n != 13 && n != 17) || p[8] > 1) return L4S_BAD_LENGTH;
+        if (n==17 && L4S_Read32(p+13)!=s->profile_generation) return L4S_STALE;
         /* Hold BOTH legs throughout voice TX and the complete CW message, including gaps. */
-        if (s->store_busy || s->tx_window_open || s->owner || s->ops->tx_state() || !s->ops->can_retune()) return L4S_BUSY;
+        if (s->menu_open || s->store_busy || s->tx_window_open || s->owner || s->ops->tx_state() || !s->ops->can_retune()) return L4S_BUSY;
         L4S_Pair pair = {L4S_Read32(p), L4S_Read32(p+4), L4S_Read32(p+9), p[8] != 0};
         if (pair.rx_hz > UINT32_MAX - 5 || pair.tx_hz > UINT32_MAX - 5) return L4S_RANGE;
         pair.rx_hz = (pair.rx_hz + 5) / 10 * 10;
@@ -325,7 +352,7 @@ size_t L4S_Handle(L4S_State *s, const uint8_t *body, size_t length, uint32_t now
         uint8_t *p=out+12;
         memcpy(p,"L4S1",4); p[4]=3; /* UV-K1 / UV-K5 V3 shared firmware */
         uint32_t features=L4S_CAP_PAIR|L4S_CAP_PTT|L4S_CAP_CW|L4S_CAP_TONE|L4S_CAP_CONTEXT|L4S_CAP_SETTINGS|L4S_CAP_PROFILES|L4S_CAP_STORE;
-        features|=L4S_CAP_DIAGNOSTICS|L4S_CAP_PASS_INFO;
+        features|=L4S_CAP_DIAGNOSTICS|L4S_CAP_PASS_INFO|L4S_CAP_REFERENCE_REVISION;
         if(s->ops->apply_settings)features|=L4S_CAP_CW_OPTIONS;
         if(s->ops->macros)features|=L4S_CAP_MACROS|L4S_CAP_FOUR_MACROS;
         if(s->ops->ephemeris)features|=L4S_CAP_EPHEMERIS;

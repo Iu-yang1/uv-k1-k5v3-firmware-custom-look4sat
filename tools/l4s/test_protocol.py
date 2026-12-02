@@ -127,6 +127,23 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(5, self.pair(2, tx=1000000)[5])
         self.assertEqual(status, Snapshot.parse(self.send(STATUS)))
 
+    def test_live_reference_tuning_invalidates_stale_phone_pairs(self):
+        profile=0x70d
+        selected=self.send(profile,b'\x00'+bytes(32)+b'TEST'+bytes(12))
+        self.assertEqual(0,selected[5])
+        generation=struct.unpack_from('<I',selected,86)[0]
+        self.assertEqual(0,self.send(profile,b'\x01'+struct.pack('<IIHI',435100000,145900000,100,generation))[5])
+        self.ready()
+        self.fw.lib.Host_MenuOpen()
+        self.assertEqual(0,self.fw.lib.Host_LiveTune(435100100,145899900,10,-20))
+        status=self.send(profile,b'\x02')
+        self.assertEqual((435100110,145899880),(Snapshot.parse(status).rx_hz,Snapshot.parse(status).tx_hz))
+        self.assertEqual((435100100,145899900,10,-20),struct.unpack_from('<IIii',status,68))
+        updated=struct.unpack_from('<I',status,86)[0]
+        self.assertNotEqual(generation,updated)
+        self.assertEqual(9,self.send(PAIR,struct.pack('<IIBII',435100000,145900000,1,2,generation))[5])
+        self.assertEqual(4,self.send(PAIR,struct.pack('<IIBII',435100110,145899880,1,2,updated))[5])
+
     def test_ptt_requires_ready_frequency_revision(self):
         self.assertEqual(10, self.send(PTT, b'\1'+struct.pack('<I', 1))[5])
         self.ready()

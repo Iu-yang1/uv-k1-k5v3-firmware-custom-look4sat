@@ -57,10 +57,12 @@ static void operator_key(L4S_OperatorCall *q)
             return;
         }
         if(key==KEY_MENU||key==KEY_8)q->result=OP_CW_MENU;
+        else if(key==KEY_UP||key==KEY_DOWN){q->result=OP_DIAL;q->argument=key==KEY_UP?1:-1;}
         else if(key>=KEY_1&&key<=KEY_4)q->result=OP_NONE;
         else if(key==KEY_7)s->tracking_view=L4S_VIEW_VFO;
         return;
     }
+    if(key==KEY_EXIT&&view!=L4S_VIEW_VFO){s->tracking_view=L4S_VIEW_VFO;s->scan_flags&=~L4S_SCAN_RUNNING;return;}
     if(key==KEY_MENU){s->tracking_view=L4S_VIEW_MENU;s->scan_flags&=~L4S_SCAN_RUNNING;return;}
     if(key==KEY_8){s->tracking_view=L4S_VIEW_CW;s->scan_flags&=~L4S_SCAN_RUNNING;return;}
     if(key==KEY_UP||key==KEY_DOWN||(view==L4S_VIEW_DIAL&&(key==KEY_F||key==KEY_STAR||key==KEY_0||key==KEY_9||key==KEY_4||key==KEY_3))){

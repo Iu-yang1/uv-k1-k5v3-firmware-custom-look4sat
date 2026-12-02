@@ -1,6 +1,23 @@
 /* Copyright 2026 Iu_yang1. SPDX-License-Identifier: Apache-2.0 */
 #include "l4s_protocol.h"
 #include <string.h>
+#include "l4s_reply.h"
+#ifdef ENABLE_L4S_RENDER_BANKS
+#include "fw_code.h"
+extern const FW_CodeImage l4s_reply_image;
+#else
+#include "l4s_reply.inc"
+#endif
+static size_t extension(const L4S_State *s,uint16_t cmd,uint8_t *out,bool dbm)
+{
+    L4S_ExtReply q={s,out,cmd,dbm,L4S_CtcssValue,0};
+#ifdef ENABLE_L4S_RENDER_BANKS
+    if(!FW_CODE_Run(&l4s_reply_image,&q))return 0;
+#else
+    extended_reply(&q);
+#endif
+    return q.size;
+}
 
 static const uint8_t mask[16] = {0x16,0x6c,0x14,0xe6,0x2e,0x91,0x0d,0x40,0x21,0x35,0xd5,0x40,0x13,0x03,0xe9,0x80};
 uint16_t L4S_Read16(const uint8_t *p) { return p[0] | (uint16_t)p[1] << 8; }
@@ -70,6 +87,7 @@ void L4S_StopTx(L4S_State *s, uint8_t reason) { stop(s,reason); }
 
 uint8_t L4S_BeginManualCw(L4S_State *s,uint32_t now)
 {
+    if(!s->local_tracking && (uint32_t)(now-s->last_alive)>=L4S_TIMEOUT_MS)return L4S_BAD_SESSION;
     if(!L4S_Tracking(s))return L4S_BAD_SESSION;
     if(s->owner==L4S_TX_MANUAL)return L4S_APPLIED;
     if(s->tx_window_open||s->owner||s->menu_open||s->store_busy||s->ops->tx_state())return L4S_BUSY;
@@ -373,42 +391,18 @@ size_t L4S_Handle(L4S_State *s, const uint8_t *body, size_t length, uint32_t now
         data_size=42;
     } else if(cmd==L4S_EPHEMERIS && s->ops->ephemeris_reply) {
         data_size=s->ops->ephemeris_reply(out+12);
-    } else if(cmd==L4S_DIAGNOSTICS && result==L4S_APPLIED) {
-        const bool dbm=length==13 && body[12]==2;
-        uint8_t *p=out+12;p[0]=dbm?2:1;p[1]=s->stop_reason;p[2]=s->last_rejection;
-        if(dbm)L4S_Write16(p+3,(uint16_t)s->rssi_dbm);else p[3]=s->rssi;
-        const unsigned offset=dbm?5:4;
-        uint32_t counters[]={s->requests,s->rejected,s->aborts,s->usb_losses,s->reply_drops,s->max_gap,s->crc_errors,s->length_errors};
-        for(unsigned i=0;i<8;i++)L4S_Write32(p+offset+i*4,counters[i]);
-        data_size=offset+32;
-    } else if(cmd==L4S_CW_OPTIONS && result==L4S_APPLIED) {
-        uint8_t *p=out+12;p[0]=1;p[1]=s->settings.wpm;p[2]=s->settings.pitch;p[3]=s->settings.volume;
-        p[4]=s->settings.cw_hang?s->settings.cw_hang:30;p[5]=s->settings.cw_hang?s->settings.cw_keyer:1;
-        p[6]=s->settings.cw_spacing;p[7]=s->user_modified;data_size=8;
+    } else if((cmd==L4S_DIAGNOSTICS||cmd==L4S_CW_OPTIONS) && result==L4S_APPLIED) {
+        data_size=extension(s,cmd,out+12,length==13&&body[12]==2);
+        if(!data_size){out[5]=L4S_NOT_READY;data_size=snapshot(s,out+12);}
     } else if(cmd==L4S_MACROS && result<=L4S_ACCEPTED && s->ops->macros_reply) {
         data_size=s->ops->macros_reply(body+12,length-12,out+12);
     } else if(cmd==L4S_PROFILE_STORE && result<=L4S_ACCEPTED && s->ops->store_reply) {
         data_size=s->ops->store_reply(body+12,out+12);
     } else {
         data_size=snapshot(s,out+12);
-        if ((cmd==L4S_SETTINGS || cmd==L4S_PROFILE) && result==L4S_APPLIED) {
-            uint8_t *p=out+12+data_size;
-            memcpy(p,s->saved_settings_valid ? &s->saved_settings : &s->settings,8);
-            L4S_Write16(p+8,s->tx_mode==L4S_FM ? L4S_CtcssValue(s->arm_active ? s->settings.arm_tone : s->settings.tx_tone) : 0);
-            L4S_Write16(p+10,s->rx_mode==L4S_FM ? L4S_CtcssValue(s->settings.rx_tone) : 0);
-            L4S_Write16(p+12,L4S_CtcssValue(s->settings.arm_tone));
-            p[14]=(s->menu_open || s->store_busy ? 1 : 0)|(s->arm_next ? 2 : 0)|(s->arm_active ? 4 : 0)|
-                (s->user_modified ? 8 : 0)|(s->saved_settings_valid ? 16 : 0);
-            memcpy(p+15,s->saved_key,16);
-            data_size+=31;
-            if(cmd==L4S_PROFILE) {
-                p=out+12+data_size;
-                p[0]=s->settings.squelch;
-                L4S_Write32(p+1,s->settings.rx_base_hz);L4S_Write32(p+5,s->settings.tx_base_hz);
-                L4S_Write32(p+9,(uint32_t)s->settings.rx_correction_hz);L4S_Write32(p+13,(uint32_t)s->settings.tx_correction_hz);
-                L4S_Write16(p+17,s->step_hz);L4S_Write32(p+19,s->profile_generation);
-                p[23]=L4S_SAT_PROFILE_COUNT;data_size+=24;
-            }
+        if((cmd==L4S_SETTINGS||cmd==L4S_PROFILE)&&result==L4S_APPLIED){
+            size_t extra=extension(s,cmd,out+12+data_size,false);
+            if(extra)data_size+=extra;else out[5]=L4S_NOT_READY;
         }
     }
     L4S_Write16(out+2,L4S_META_SIZE+data_size);

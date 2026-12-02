@@ -26,7 +26,7 @@ static void eph_tune(L4S_EphCall *q)
     if(action==EPH_DIAL_STEP){
         static const uint16_t steps[]={10,50,100,250,500,1000,2500,5000,10000};
         unsigned i=0;while(i<9&&steps[i]!=(s->dial_step_hz?s->dial_step_hz:s->step_hz))i++;
-        s->dial_step_hz=steps[(i+1)%9];return;
+        s->dial_step_hz=steps[i<9?(i+1)%9:0];return;
     }
     if(!s->local_tracking&&action>=EPH_DIAL_LOW&&action<=EPH_DIAL_TICK){q->result=L4S_UNSUPPORTED;return;}
     const uint16_t step=s->dial_step_hz?s->dial_step_hz:s->step_hz;
@@ -51,7 +51,7 @@ static void eph_tune(L4S_EphCall *q)
     else if(action==EPH_DIAL_DIRECT){
         /* Eight or nine digits in 10 Hz units; the last five are decimals.
          * Limit before multiplication and reject non-existent TX reference. */
-        if((s->entry_len!=8&&s->entry_len!=9)||s->entry_value<1800000u||s->entry_value>130000000u||
+        if((s->entry_len<7||s->entry_len>9)||s->entry_value<1800000u||s->entry_value>130000000u||
             (s->dial_mode==3&&!s->settings.tx_base_hz)){q->result=L4S_RANGE;return;}
         uint32_t base=s->dial_mode==3?s->settings.tx_base_hz:s->settings.rx_base_hz;
         int32_t dial=s->dial_mode==3?s->tx_dial_hz:s->rx_dial_hz;

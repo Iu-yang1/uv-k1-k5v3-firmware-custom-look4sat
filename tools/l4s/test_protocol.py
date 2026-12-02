@@ -43,6 +43,22 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(self.session,struct.unpack_from('<I',status,8)[0])
         self.assertEqual(0,status[31])
 
+    def test_manual_cw_holds_both_legs_and_releases_without_abort(self):
+        self.ready(cw=True)
+        self.assertEqual(0,self.fw.lib.Host_ManualStart(self.now))
+        self.assertEqual(3,self.send(STATUS)[31])
+        self.assertEqual(4,self.pair(2,rx=435110000)[5])
+        self.assertEqual(4,self.send(CW,b'\x14\x04TEST')[5])
+        self.fw.lib.Host_ManualEnd()
+        self.assertEqual(0,self.send(STATUS)[31])
+        self.assertEqual(0,self.pair(2,rx=435110000)[5])
+        self.assertEqual(0,self.fw.lib.Host_ManualStart(self.now))
+        self.fw.lib.Host_Tick(self.now+1500)
+        self.assertEqual(0,struct.unpack_from('<I',self.send(STATUS),8)[0])
+    def test_manual_cw_rejects_stale_session_and_fm(self):
+        self.ready()
+        self.assertEqual(6,self.fw.lib.Host_ManualStart(self.now))
+        self.assertEqual(3,self.fw.lib.Host_ManualStart(self.now+1500))
     def test_watchdog_still_stops_local_ptt(self):
         self.ready();self.fw.lib.Host_LocalPtt(1,self.now)
         self.fw.lib.Host_Tick(self.now+1500)

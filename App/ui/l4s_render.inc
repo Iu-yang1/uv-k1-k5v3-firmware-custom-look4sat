@@ -122,15 +122,16 @@ static void render_operator(const L4S_RenderContext *c)
         o->small("5 CAL / PROFILE",0,0,5);o->small("EXIT:VFO",0,127,6);
     }else if(s->tracking_view==L4S_VIEW_ENTRY){
         o->small(s->dial_mode==3?"TX REFERENCE MHz":"RX REFERENCE MHz",0,127,2);
-        o->format(text,32,"%u",s->entry_value);
+        if(s->entry_len>=6)o->format(text,32,"%u.%05u",(unsigned)(s->entry_value/100000u),(unsigned)(s->entry_value%100000u));
+        else o->format(text,32,"%u",(unsigned)s->entry_value);
         o->large(s->entry_len?text:"--------",0,127,3,8);
-        o->small("8 OR 9 DIGITS",0,127,5);
+        o->small(s->error?"CHECK FREQ":"7-9 DIGITS / 10Hz",0,127,5);
         tiny(o,"M:SET DN:DEL X:BACK",0,6);
     }else{
         o->format(text,32,"RX %u.%05u",(unsigned)(s->applied.rx_hz/1000000u),(unsigned)(s->applied.rx_hz%1000000u/10u));o->small(text,0,0,1);
         o->format(text,32,"TX %u.%05u",(unsigned)(s->applied.tx_hz/1000000u),(unsigned)(s->applied.tx_hz%1000000u/10u));o->small(s->applied.tx_enabled?text:"RX ONLY",0,0,2);
         o->line(0,24,127,24);
-        o->format(text,32,"%s %uWPM %s",input[s->cw_source<=11?s->cw_source:0],s->settings.wpm,s->tx_window_open?"TX":"RX");
+        o->format(text,32,"%s %uWPM %s",input[s->cw_source<=11?s->cw_source:0],s->settings.wpm,s->tx_window_open?"TX":s->pair_ready?"RX":"SYNC");
         tiny(o,text,0,3);
         if(s->cw_source==11){
             const char *tail=s->cw_text+(s->text_len>17?s->text_len-17:0);

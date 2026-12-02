@@ -684,15 +684,15 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
             return true;
         }
         if(key==KEY_SIDE1){if(L4S_ManualCwEnabled()&&(gEeprom.CW_KEY_INPUT&CW_KEY_FLAG_SIDE1))return true;if(!state.tx_window_open&&can_retune()){if(pressed){gMonitor=true;APP_StartListening(FUNCTION_MONITOR);}else setup_receive();}return true;}
+        if(state.tx_window_open||state.owner||tx_state()){
+            if(pressed&&!held&&key==KEY_EXIT){L4S_StopTx(&state,L4S_CANCELLED);key_release_latch=true;}
+            return true;
+        }
         if(pressed&&!held&&key>=KEY_1&&key<=KEY_4&&state.tx_mode==L4S_CW_MODE&&
             (state.tracking_view==L4S_VIEW_VFO||(state.tracking_view==L4S_VIEW_CW&&state.cw_source!=11))){
             uint8_t text[L4S_MACRO_TEXT];uint8_t n=L4S_MacrosRead(&macros,key-KEY_1,text);
             state.error=n?L4S_LocalCw(&state,text,n,millis()):L4S_NOT_READY;
             if(state.error==L4S_ACCEPTED)state.error=0;
-            gUpdateDisplay=true;return true;
-        }
-        if(pressed && state.tx_window_open && state.tracking_view==L4S_VIEW_CW){
-            if(key==KEY_EXIT)L4S_StopTx(&state,L4S_CANCELLED);
             gUpdateDisplay=true;return true;
         }
         if(pressed){
@@ -708,7 +708,7 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
                 last_eph_tick=millis()-250;
             }else if(q.result==OP_TEXT){
                 uint8_t result=L4S_LocalCw(&state,(const uint8_t *)state.cw_text,state.text_len,millis());
-                if(result==L4S_ACCEPTED){state.text_len=0;state.cw_text[0]=0;}
+                if(result==L4S_ACCEPTED){state.text_len=0;state.cw_text[0]=0;state.text_key=255;}
             }else if(q.result==OP_STOP)L4S_StopTx(&state,L4S_CANCELLED);
             else if(q.result==OP_INPUT){
                 const uint8_t source=state.cw_pending;
@@ -720,7 +720,6 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
                     state.cw_source=source;state.text_key=255;
                     manual_release=true;state.error=0;state.tracking_view=L4S_VIEW_CW;
                 }
-                CW_KeyerReconfigure(false);
                 if(state.tx_mode==L4S_CW_MODE)CW_KeyerActivateNow();
             }else{
                 uint8_t shortcut=q.result==OP_MENU?0:q.result==OP_CW_MENU?6:q.result==OP_CAL?10:

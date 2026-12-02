@@ -130,6 +130,7 @@ if(ENABLE_L4S_CONTROL AND ENABLE_FEAT_F4HWN_FW_ASSETS AND ENABLE_FEAT_F4HWN_OVER
                 App/app/l4s_ephemeris.c App/app/l4s_eph_store.c App/app/l4s_eph_store.h App/app/l4s_eph_runtime.h
                 App/apps/pack_banked_app.py App/apps/pack_app.py
                 App/app/l4s_protocol.h App/app/l4s_settings.h App/app/l4s_store.h
+                App/app/l4s_reply.h App/app/l4s_reply.inc App/app/l4s_reply_bank.c
                 App/app/l4s_macros.h App/helper/rssi.h App/fw_code.h App/driver/keyboard.h
         VERBATIM)
     target_sources(${EXE_NAME} PRIVATE "${L4S_RENDER_GENERATED}" App/fw_code.c)

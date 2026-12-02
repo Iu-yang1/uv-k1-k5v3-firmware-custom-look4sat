@@ -154,6 +154,11 @@ class DisplayTest(unittest.TestCase):
         for _ in range(5):self.fw.lib.Host_MenuKey(12)
         lines=self.render()
         self.assertIn('CW SPACING',lines[3]);self.assertIn('RX CW/USB',lines[4]);self.assertIn('APPLY + SAVE',lines[5])
+    def test_exit_from_dial_returns_to_vfo(self):
+        self.send(MODE,b'\x03\x03\0');self.pair()
+        self.fw.lib.Host_TrackingView(2)
+        self.fw.lib.Host_OperatorKey(13,10)
+        self.assertIn('435.100',self.render()[1])
     def test_operator_dashboard_and_half_height_cw_panel(self):
         self.send(MODE,b'\x03\x03\0');self.pair()
         self.fw.lib.Host_OperatorKey(10,10)

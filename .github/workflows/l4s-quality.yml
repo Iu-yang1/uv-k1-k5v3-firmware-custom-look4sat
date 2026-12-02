@@ -67,6 +67,8 @@ jobs:
               report = json.load(f)
           print('score:', report.get('score'), 'scoreable:', report.get('scoreable'))
           print('summary:', report.get('summary'))
+          for key in ('findings','issues','diagnostics'):
+              if key in report: print(key, json.dumps(report[key], ensure_ascii=False)[:16000])
           PY
       - uses: actions/upload-artifact@v4
         with:

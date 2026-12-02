@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: l4s-v2.0.1-release
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   publish:
@@ -34,7 +34,15 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$VERIFIED_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/11" --jq .head.sha)" = "$VERIFIED_SHA"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$EXPECTED_BASE"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/11" --jq .base.ref)" = main
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)
+          if [ "$main_sha" != "$EXPECTED_BASE" ]; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/11" --jq .merged)" = true
+            test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/11" --jq .merge_commit_sha)" = "$main_sha"
+            git fetch origin main
+            git diff --exit-code "$VERIFIED_SHA" "$main_sha" -- .
+          fi
+          git fetch origin "$GITHUB_SHA"
           git diff --exit-code "$VERIFIED_SHA" "$GITHUB_SHA" -- .
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; refusing replacement"; exit 1
@@ -130,9 +138,11 @@ jobs:
       - name: Merge verified PR and confirm source identity
         run: |
           set -euo pipefail
-          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$EXPECTED_BASE"
           test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/11" --jq .head.sha)" = "$VERIFIED_SHA"
-          gh pr merge 11 -R "$GITHUB_REPOSITORY" --merge --match-head-commit "$VERIFIED_SHA" --subject "release: L4S V2.0.1"
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/11" --jq .merged)" != true ]; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$EXPECTED_BASE"
+            gh pr merge 11 -R "$GITHUB_REPOSITORY" --merge --match-head-commit "$VERIFIED_SHA" --subject "release: L4S V2.0.1"
+          fi
           merged=$(gh api "repos/$GITHUB_REPOSITORY/pulls/11" --jq .merge_commit_sha)
           test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/11" --jq .merged)" = true
           git fetch origin main

@@ -45,7 +45,7 @@ typedef unsigned BK4819_AF_Type_t;
 typedef unsigned ModulationMode_t;
 typedef struct { unsigned Modulation, Compander; } VFO_Info_t;
 static VFO_Info_t vfo, *gRxVfo=&vfo, *gTxVfo=&vfo;
-static struct { unsigned SQUELCH_LEVEL,CW_TONE_FREQUENCY; } gEeprom;
+static struct { unsigned SQUELCH_LEVEL,CW_TONE_FREQUENCY,CW_KEY_WPM,CW_SIDETONE_LEVEL,CW_HANG_10MS,CW_KEYER_MODE,CW_FARNSWORTH_WPM; } gEeprom;
 static bool gMonitor,gCW_CrossMode,s_rit_on,s_xit_on;
 static int s_offset;
 static L4S_State state;
@@ -86,8 +86,9 @@ static bool L4S_Active(void) {return true;}
         harness += '\n'+function(cwapp, 'void CW_EndTxNow(')
         harness += '\n'+function(control, 'static bool apply_rx_mode(')
         harness += '\n'+function(control, 'static void prefer_usb_receive_for_saved_cw(')
-        harness += '\n'+function(settings, 'static uint8_t change(')
-        harness += '\n'+function(settings, 'bool L4S_MenuKey(')
+        harness += '\n#define L4S_MENU_KEY_DECL bool L4S_MenuKey(L4S_MenuState *m,KEY_Code_t key,bool busy)\n#include "l4s_menu_key.inc"\n#undef L4S_MENU_KEY_DECL\n'
+        harness += '\n'+function(settings, 'uint8_t L4S_NativeSidetoneLevel(')
+        harness += '\n'+function(control, 'static __attribute__((noinline)) void apply_cw_config(')
         harness += '\n'+function(rit, 'uint32_t CW_RIT_RxFrequency(')
         harness += r'''
 unsigned loaded_mode(unsigned mode) {
@@ -122,6 +123,15 @@ unsigned menu_key(unsigned key) {
     return menu.index==L4S_MENU_RX_MODE && apply_rx_mode(menu.draft.mode);
 }
 void busy(unsigned value) {tx_busy=value;state.tx_window_open=value;}
+void cw_config(unsigned wpm,unsigned pitch,unsigned volume,unsigned hang,unsigned keyer,unsigned spacing) {
+    L4S_UserConfig c={.wpm=wpm,.pitch=pitch,.volume=volume,.cw_hang=hang,.cw_keyer=keyer,.cw_spacing=spacing};
+    apply_cw_config(&c);
+}
+unsigned cw_value(unsigned i) {
+    switch(i){case 0:return gEeprom.CW_KEY_WPM;case 1:return gEeprom.CW_TONE_FREQUENCY;
+    case 2:return gEeprom.CW_SIDETONE_LEVEL;case 3:return gEeprom.CW_HANG_10MS;
+    case 4:return gEeprom.CW_KEYER_MODE;default:return gEeprom.CW_FARNSWORTH_WPM;}
+}
 unsigned current_mode(void) {return state.settings.mode;}
 unsigned saved_mode(void) {return state.saved_settings.mode;}
 unsigned draft_mode(void) {return menu.draft.mode;}
@@ -155,6 +165,16 @@ unsigned editing(void) {return menu.editing;}
                 _ctypes.FreeLibrary(lib._handle)
         cls.libs.clear()
         cls.folder.cleanup()
+
+    def test_native_cw_controls_are_applied_without_rf_retune(self):
+        for lib in self.libs:
+            lib.menu_reset(2)
+            lib.cw_config(28,65,4,25,2,15)
+            self.assertEqual([28,65,13,25,2,15],[lib.cw_value(i) for i in range(6)])
+            self.assertTrue(lib.pair_unchanged())
+            lib.cw_config(20,60,0,0,0,0)
+            self.assertEqual([20,60,0,30,1,0],[lib.cw_value(i) for i in range(6)])
+            self.assertTrue(lib.pair_unchanged())
 
     def test_legacy_stored_cw_uses_usb_rx_without_changing_other_modes(self):
         for lib in self.libs:

@@ -28,5 +28,6 @@ typedef struct {
     const L4S_Macros *macros;
     const L4S_RenderOps *ops;
     bool macro_busy, store_busy;
+    uint64_t utc_ms;
 } L4S_RenderContext;
 #endif

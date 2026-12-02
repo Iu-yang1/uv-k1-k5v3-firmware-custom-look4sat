@@ -19,7 +19,7 @@ static void render_menu(const L4S_RenderContext *c)
     const L4S_RenderOps *o=c->ops;
     o->clear();
     char text[24],value[22];
-    o->small(menu->index>=14&&menu->index<=16 ? "CW SETTINGS" : menu->index>=10&&menu->index<=13 ? "REF MHz / CORR Hz" : "L4S MENU",0,127,0);
+    o->small(((menu->index>=6&&menu->index<=8)||(menu->index>=14&&menu->index<=16)) ? "CW SETTINGS" : menu->index>=10&&menu->index<=13 ? "REF MHz / CORR Hz" : "L4S MENU",0,127,0);
     const unsigned page=menu->index/5*5;
     const unsigned first=page>L4S_MENU_ITEMS-5 ? L4S_MENU_ITEMS-5 : page;
     for(unsigned row=1;row<=5;row++) {
@@ -131,6 +131,7 @@ static void details(const L4S_RenderContext *c,char *text)
     const L4S_State *s=c->state;const L4S_RenderOps *o=c->ops;
     for(unsigned tx=0;tx<2;tx++){
         uint32_t base=tx?s->settings.tx_base_hz:s->settings.rx_base_hz;
+        if(base&&s->local_tracking)base=(uint32_t)((int64_t)base+(tx?s->tx_dial_hz:s->rx_dial_hz));
         uint32_t actual=tx?s->applied.tx_hz:s->applied.rx_hz;
         int32_t corr=tx?s->settings.tx_correction_hz:s->settings.rx_correction_hz;
         unsigned row=1+tx*2;
@@ -142,7 +143,22 @@ static void details(const L4S_RenderContext *c,char *text)
         else o->format(text,32,"DELTA --- CORR %+d",(int)corr);
         tiny(o,text,0,row+1);
     }
-    o->format(text,32,"STEP %u Hz",s->step_hz);o->small(text,0,0,5);
+    if(s->local_tracking)o->format(text,32,"%s STEP %u",s->dial_mode==1?"INV":s->dial_mode==2?"NORM":"PARK",s->step_hz);
+    else o->format(text,32,"STEP %u Hz",s->step_hz);
+    o->small(text,0,0,5);
+}
+static void utc_label(const L4S_RenderContext *c,char *text)
+{
+    const L4S_RenderOps *o=c->ops;
+    if(c->utc_ms){
+        /* Reduce epoch ms in 16-bit chunks using only 32-bit arithmetic. */
+        uint32_t m=0;
+        for(int i=48;i>=0;i-=16){
+            for(unsigned bit=0;bit<16;bit++)m=(m*2u+((uint32_t)(c->utc_ms>>(i+15-bit))&1u))%86400000u;
+        }
+        o->format(text,32,"%02u:%02uZ",(unsigned)(m/3600000u),(unsigned)(m/60000u%60u));
+    }else o->format(text,32,"--:--Z");
+    tiny(o,text,88,0);
 }
 static void render_status(const L4S_RenderContext *c)
 {
@@ -150,23 +166,24 @@ static void render_status(const L4S_RenderContext *c)
     char text[32];
     o->clear();
     if(!L4S_Tracking(s)){
-        o->bold("LOOK4SAT",0,127,0);
+        o->bold("LOOK4SAT",0,0,0);utc_label(c,text);
+        o->small("OFFLINE TRACK",0,127,1);
         if(s->cached_preview){
             o->bold(s->satellite_name,0,127,2);
             o->format(text,sizeof(text),"AOS %u:%02u",(unsigned)(s->pass_seconds/60),(unsigned)(s->pass_seconds%60));
             o->small(text,0,127,3);
-        }else o->large("CONNECT USB",0,127,2,8);
-        o->small("UP/DN 8:START",0,127,4);
-        if(s->error)o->small("SYNC TIME + CACHE",0,127,5);
+        }else o->small(c->utc_ms?"NO VALID PASS":"SYNC UTC VIA USB",0,127,3);
+        o->small("UP/DN:SELECT 8:GO",0,127,4);
+        o->small("USB:ONLINE TRACK",0,127,5);
         o->small("EXIT:BACK",0,127,6);o->blit();return;
     }
-    o->format(text,sizeof(text),"%.14s",(s->context_valid||s->local_tracking)&&s->satellite_name[0]?s->satellite_name:"L4S SATELLITE");
-    o->bold(text,0,0,0);tiny(o,s->local_tracking?"INT":"EXT",115,0);
+    o->format(text,sizeof(text),"%.16s",(s->context_valid||s->local_tracking)&&s->satellite_name[0]?s->satellite_name:"L4S SATELLITE");
+    tiny(o,text,0,0);tiny(o,s->local_tracking?"INT":"EXT",68,0);utc_label(c,text);
     bool hold=s->tx_window_open;
     unsigned view=hold?0:s->tracking_view;
     if(view){
         if(view==1)polar(c,text);else details(c,text);
-        tiny(o,s->error?"ERROR - 7:VFO EXIT":view==1?"POLAR  6:DEL 7:VFO":"DELTA Hz 5:POL 7:VFO",0,6);
+        tiny(o,s->error?"ERROR - 7:VFO EXIT":view==1?"POLAR 6:DEL 7:VFO 8:CW":s->local_tracking?"UP/DN:TUNE F:LINK 7:VFO":"DELTA Hz 5:POL 7:VFO 8:CW",0,6);
         o->blit();return;
     }
     bool ready=s->pair_ready||hold;
@@ -190,7 +207,7 @@ static void render_status(const L4S_RenderContext *c)
         o->format(timer,sizeof(timer),"%c%02u:%02u",s->pass_phase==1?'A':'L',
             (unsigned)(s->pass_seconds/60>99?99:s->pass_seconds/60),(unsigned)(s->pass_seconds%60));
         const char *status=hold?"HOLD":s->arm_next?"ARM":s->pass_phase==3?"END":s->pass_phase?timer:"MENU";
-        o->format(text,sizeof(text),"T%s R%s %s 5/6",tx,rx,status);
+        o->format(text,sizeof(text),"T%s R%s %s 8:CW",tx,rx,status);
     }
     tiny(o,text,0,6);o->blit();
 }

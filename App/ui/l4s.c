@@ -30,7 +30,7 @@ void UI_DisplayL4s(void)
 {
     L4S_RenderContext c = {
         .state=L4S_GetState(), .menu=L4S_GetMenu(),
-        .store=L4S_GetStore(), .macros=L4S_GetMacros(), .ops=&render_ops
+        .store=L4S_GetStore(), .macros=L4S_GetMacros(), .ops=&render_ops, .utc_ms=L4S_GetUtc()
     };
     c.macro_busy=L4S_MacrosBusy(c.macros);
     c.store_busy=L4S_StoreBusy(c.store);

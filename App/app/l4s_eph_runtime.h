@@ -11,7 +11,7 @@ typedef struct {
     uint16_t index;
     bool initialized;
 } L4S_EphCache;
-enum { EPH_COMMAND, EPH_TICK, EPH_SELECT, EPH_SAMPLE };
+enum { EPH_COMMAND, EPH_TICK, EPH_SELECT, EPH_SAMPLE, EPH_TUNE };
 typedef struct {
     L4S_EphCache *cache;
     L4S_State *state;

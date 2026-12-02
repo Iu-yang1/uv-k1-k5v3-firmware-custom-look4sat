@@ -92,6 +92,8 @@ typedef struct {
     uint8_t tracking_view; /* 0 live, 1 polar, 2 details */
     bool cached_preview;
     bool local_tracking; /* cached ephemeris provider, not a USB session */
+    uint8_t dial_mode; /* 0 park TX / RX tune, 1 inverting, 2 non-inverting */
+    int32_t rx_dial_hz, tx_dial_hz;
 } L4S_State;
 
 static inline bool L4S_Tracking(const L4S_State *s){return s->session || s->local_tracking;}

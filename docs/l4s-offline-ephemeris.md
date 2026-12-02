@@ -19,3 +19,7 @@ Upload upcoming passes from Look4Sat. Disconnect USB, open the handset Look4Sat 
 ## Validation boundary
 
 Host simulation tests cover the transaction, interpolation and state machine. ARM link, asset-bank sizes, physical flash timing, oscillator accuracy, USB transfer and on-air performance must be verified separately. Do not infer hardware validation from simulation.
+
+## Operator workspace V2.1
+
+The app landing page exposes OFFLINE TRACK, cached pass selection with UP/DOWN, 8:GO, and synchronized UTC (Z; --:--Z when invalid). Online tracking still begins on USB OPEN. In local tracking, 6 opens the tuning/details page, UP/DOWN tunes by the configured step, F cycles PARK (RX changes while TX reference remains fixed), INV (opposite RX/TX offsets), NORM (same-sign offsets). 7 returns to VFO, 5 opens polar, 8 opens CW settings in either provider, and keys 1–4 retain CW macro playback. Tuning is session-only, not a persistent profile mutation; Doppler stays active. No automatic CQ transmission or blind passband scan. L4E2 does not yet encode transponder edges or inversion; the operator selects the coupling mode explicitly. Velocity samples recompute Doppler on the tuned reference; frequency-offset samples reuse the cached offset as a narrowband approximation. No tuning during PTT or CW hold. Physical tests remain outstanding.

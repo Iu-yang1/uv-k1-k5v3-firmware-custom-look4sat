@@ -52,6 +52,24 @@ static void eph_tracking(L4S_EphCall *q) {
     }
     const L4S_EphPass *p=&c->pass;
     q->result=L4S_APPLIED;
+    if(q->action==EPH_TUNE){
+        if(!s->local_tracking||s->tx_window_open||s->owner||s->menu_open||
+           s->store_busy||s->ops->tx_state()||!s->ops->can_retune()){
+            q->result=L4S_BUSY;return;
+        }
+        if(!q->direction){s->dial_mode=(s->dial_mode+1)%3;return;}
+        int32_t d=(int32_t)s->step_hz*q->direction;
+        int64_t r=(int64_t)s->rx_dial_hz+d,t=s->tx_dial_hz;
+        if(s->dial_mode&&s->settings.tx_base_hz)t+=s->dial_mode==1?-d:d;
+        int64_t rx=(int64_t)s->settings.rx_base_hz+r,tx=(int64_t)s->settings.tx_base_hz+t;
+        if(rx<18000000||rx>1300000000||(s->settings.tx_base_hz&&(tx<18000000||tx>1300000000))){
+            q->result=L4S_RANGE;return;
+        }
+        L4S_Pair candidate={.rx_hz=(uint32_t)rx,.tx_hz=(uint32_t)tx,.tx_enabled=s->settings.tx_base_hz!=0};
+        if(!s->ops->validate_pair(&candidate)){q->result=L4S_RANGE;return;}
+        s->rx_dial_hz=(int32_t)r;s->tx_dial_hz=(int32_t)t;s->pair_ready=false;
+        return;
+    }
     if(utc<p->start_ms){
         s->context_valid=false;s->pair_ready=false;s->pass_phase=1;
         s->pass_seconds=eph_seconds(p->start_ms-utc)+1u;return;
@@ -69,10 +87,13 @@ static void eph_tracking(L4S_EphCall *q) {
        s->ops->tx_state()||!s->ops->can_retune())return;
     uint32_t rx=s->settings.rx_base_hz,tx=s->settings.tx_base_hz;
     int32_t dr=point.rx_offset_hz,dt=point.tx_offset_hz;
+    if(p->encoding==L4S_EPH_OFFSETS && (rx!=p->rx_base_hz||tx!=p->tx_base_hz)){q->result=L4S_STALE;return;}
+    rx=(uint32_t)((int64_t)rx+s->rx_dial_hz);
+    if(tx)tx=(uint32_t)((int64_t)tx+s->tx_dial_hz);
     if(p->encoding==L4S_EPH_VELOCITY){
         L4S_EphDoppler(rx,point.velocity_half_mps,false,&dr);
         L4S_EphDoppler(tx,point.velocity_half_mps,true,&dt);
-    }else if(rx!=p->rx_base_hz||tx!=p->tx_base_hz){q->result=L4S_STALE;return;}
+    }
     L4S_Pair pair={.revision=s->applied.revision+1,.tx_enabled=tx!=0};
     if(!L4S_EphTarget(rx,dr,s->settings.rx_correction_hz,s->step_hz,&pair.rx_hz)||
        (tx&&!L4S_EphTarget(tx,dt,s->settings.tx_correction_hz,s->step_hz,&pair.tx_hz))||

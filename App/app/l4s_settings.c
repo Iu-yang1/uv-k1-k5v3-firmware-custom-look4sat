@@ -158,7 +158,7 @@ bool L4S_MenuKey(L4S_MenuState *m,KEY_Code_t key,bool busy)
         if((m->index==10 && !m->draft.rx_base_hz) || (m->index==11 && !m->draft.tx_base_hz)) {
             m->error=m->index==11 && m->draft.rx_base_hz ? 15 : 14;return false;
         }
-        m->editing=!m->editing;return false;
+        m->editing=!m->editing;return !m->editing && (m->index==6||m->index==7||m->index==8||(m->index>=14&&m->index<=16));
     }
     if (key!=KEY_UP && key!=KEY_DOWN) return false;
     int direction=key==KEY_UP ? 1 : -1;

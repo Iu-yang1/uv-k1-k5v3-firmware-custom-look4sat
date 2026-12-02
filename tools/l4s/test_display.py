@@ -35,7 +35,7 @@ class DisplayTest(unittest.TestCase):
         self.assertEqual('RX 435.100',lines[1]);self.assertEqual('FM 01',lines[2])
         self.assertEqual('TX 145.900',lines[3]);self.assertEqual('FM 00',lines[4])
         self.assertIn('EXT',lines[0])
-        self.assertIn('MENU',lines[6])
+        self.assertIn('MENU',lines[6]);self.assertIn('8:CW',lines[6])
 
     def test_voice_tx_hold_rejects_retune_and_keeps_displayed_pair(self):
         self.send(MODE,b'\0\0\0');self.pair()
@@ -69,7 +69,7 @@ class DisplayTest(unittest.TestCase):
         self.pair()
         self.send(CONTEXT,struct.pack('<Hh16s',1370,-340,b'DOSAAF-85'))
         lines=self.render()
-        self.assertEqual('DOSAAF-85 EXT',lines[0])
+        self.assertEqual('DOSAAF-85 EXT --:--Z',lines[0])
         self.assertEqual('A137 E-34 ---dBm',lines[5])
         self.send(CONTEXT,struct.pack('<Hh16s',3599,900,b'ABCDEFGHIJKLMNOP'))
         self.render()  # Longest name / angular extrema remain inside the LCD.
@@ -85,7 +85,7 @@ class DisplayTest(unittest.TestCase):
     def test_invalid_context_does_not_replace_valid_display(self):
         self.send(CONTEXT,struct.pack('<Hh16s',1000,200,b'ISS'))
         self.assertEqual(5,self.send(CONTEXT,struct.pack('<Hh16s',3600,200,b'BAD'))[5])
-        self.assertEqual('ISS EXT',self.render()[0])
+        self.assertEqual('ISS EXT --:--Z',self.render()[0])
 
     def test_mode_and_ctcss_remain_visible_before_transmission(self):
         self.send(MODE,b'\0\0\0');self.pair()

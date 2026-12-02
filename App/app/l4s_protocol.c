@@ -72,6 +72,7 @@ bool L4S_StartLocal(L4S_State *s,uint32_t now)
 {
     if(L4S_Tracking(s)||!s->ops->enter())return false;
     s->local_tracking=true;s->have_seq=false;s->applied.revision=0;
+    s->dial_mode=0;s->rx_dial_hz=s->tx_dial_hz=0;
     s->pair_ready=s->mode_ready=false;s->cw_state=L4S_CW_IDLE;
     s->error=0;s->last_alive=now;s->context_valid=false;s->pass_phase=0;
     s->rssi_dbm=L4S_RSSI_UNKNOWN;s->rssi=0;return true;

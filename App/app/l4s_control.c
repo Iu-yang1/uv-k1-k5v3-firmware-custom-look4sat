@@ -86,6 +86,7 @@ static struct {
 
 bool L4S_Active(void) { return L4S_Tracking(&state); }
 const L4S_State *L4S_GetState(void) { return &state; }
+uint64_t L4S_GetUtc(void) {return eph.clock.valid ? eph.clock.utc_ms+(uint32_t)(millis()-eph.clock.tick) : 0;}
 const L4S_MenuState *L4S_GetMenu(void) { return &menu; }
 static __attribute__((noinline)) bool transaction_busy(void) {
     return eph_busy(&eph)||L4S_StoreBusy(&store)||L4S_MacrosBusy(&macros);
@@ -474,7 +475,7 @@ void L4S_ControlTick(void)
         unsigned request=start_cached;start_cached=0;
         if(!L4S_Active() && gScreenToDisplay==DISPLAY_L4S && !GPIO_IsPttPressed()){
             if(request==1)start_ephemeris();
-            else select_cached(request==2?1:-1);
+            else select_cached(request==4?0:request==2?1:-1);
             gUpdateDisplay=true;
         }
     }
@@ -482,7 +483,7 @@ void L4S_ControlTick(void)
         const uint8_t page = requested_page;
         requested_page = 0;
         if (!L4S_Active() && !tx_state() && !gCW_PlaybackActive && !gCW_Recording) {
-            if (page == 1) GUI_SelectNextDisplay(DISPLAY_L4S);
+            if (page == 1) {GUI_SelectNextDisplay(DISPLAY_L4S);start_cached=4;}
             else if (page == 2) CPO_Enter();
         }
     }
@@ -554,7 +555,7 @@ void L4S_ControlTick(void)
         }
     } else ptt_down=ptt_raw=GPIO_IsPttPressed();
     L4S_Tick(&state,millis());
-    if (L4S_Active() && (uint32_t)(millis()-last_display_ms)>=250u) {
+    if (gScreenToDisplay==DISPLAY_L4S && (uint32_t)(millis()-last_display_ms)>=250u) {
         last_display_ms=millis(); gUpdateDisplay=true; gUpdateStatus=true;
     }
 }
@@ -592,6 +593,12 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
                 if (L4S_MenuKey(&menu,key,busy)) {
                     if(menu.index==L4S_MENU_RX_MODE) {
                         if(!apply_rx_mode(menu.draft.mode)) menu.error=4;
+                    } else if(menu.index==6||menu.index==7||menu.index==8||(menu.index>=14&&menu.index<=16)){
+                        L4S_UserConfig c=state.settings;
+                        c.wpm=menu.draft.wpm;c.pitch=menu.draft.pitch;c.volume=menu.draft.volume;
+                        c.cw_hang=menu.draft.cw_hang;c.cw_keyer=menu.draft.cw_keyer;c.cw_spacing=menu.draft.cw_spacing;
+                        if(apply_user_config(&c)){state.settings=c;state.user_modified=true;state.profile_generation++;}
+                        else menu.error=4;
                     }
                     else if ((menu.arm_next && ((menu.draft.mode!=0 && menu.draft.mode!=3) || !menu.draft.arm_tone))) menu.error=3;
                     else {
@@ -623,7 +630,16 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
             if(state.error==L4S_ACCEPTED)state.error=0;
             gUpdateDisplay=true;return true;
         }
-        uint8_t shortcut=L4S_ShortcutMenuIndex(key);
+        if(pressed && state.local_tracking && state.tracking_view==2 &&
+           (key==KEY_UP||key==KEY_DOWN||key==KEY_F)){
+            if(!held||key!=KEY_F){
+                uint8_t result=eph_call(EPH_TUNE,NULL,0,key==KEY_UP?1:key==KEY_DOWN?-1:0);
+                if(result!=L4S_APPLIED)state.error=result;
+                last_eph_tick=millis()-250;gUpdateDisplay=true;
+            }
+            return true;
+        }
+        uint8_t shortcut=key==KEY_8?6:L4S_ShortcutMenuIndex(key);
         if(pressed&&!held&&shortcut!=255&&state.mode_ready){
             menu=(L4S_MenuState){.draft=state.settings,.open=true,.arm_next=state.arm_next,.step_hz=state.step_hz,
                 .correction_step_hz=state.correction_step_hz,.index=shortcut};
@@ -637,7 +653,9 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
         }
     }
     uint8_t previous=state.tracking_view;
+    bool return_home=state.local_tracking&&key==KEY_EXIT&&pressed;
     bool handled=L4S_FilterKey(&state,key,pressed,&key_release_latch);
+    if(return_home&&!L4S_Active()){GUI_SelectNextDisplay(DISPLAY_L4S);start_cached=4;}
     if(previous!=state.tracking_view)gUpdateDisplay=true;
     return handled;
 }

@@ -24,6 +24,7 @@ static unsigned starts, leaves, writes;
 void Host_StoreCancel(void);
 static uint32_t observed_store_generation;
 static L4S_EphCache eph;
+uint64_t L4S_GetUtc(void){return eph.clock.valid?eph.clock.utc_ms+(uint32_t)(clock_ms-eph.clock.tick):0;}
 static uint8_t nor[4096+2*L4S_EPH_BANK_SIZE];
 static unsigned fault_after,fault_bytes,fault_count;
 static bool fault_cut;
@@ -214,6 +215,11 @@ EXPORT uint8_t Host_EphStart(uint32_t now){
     state.settings.rx_correction_hz=eph.pass.rx_corr;state.settings.tx_correction_hz=eph.pass.tx_corr;
     state.rx_mode=eph.pass.rx_mode;state.tx_mode=eph.pass.tx_mode;state.step_hz=eph.pass.step_hz;state.mode_ready=true;
     return eph_call(EPH_SAMPLE,NULL,0);
+}
+EXPORT uint8_t Host_EphTune(int direction){
+    L4S_EphCall q={.cache=&eph,.state=&state,.ops=&eph_ops,.now=clock_ms,.action=EPH_TUNE,.direction=direction,.result=L4S_NOT_READY};
+    eph_tracking(&q);if(q.result==L4S_APPLIED&&direction)return eph_call(EPH_SAMPLE,NULL,0);
+    return q.result;
 }
 EXPORT uint32_t Host_EphField(unsigned field){
     switch(field){case 0:return state.local_tracking;case 1:return state.pass_phase;

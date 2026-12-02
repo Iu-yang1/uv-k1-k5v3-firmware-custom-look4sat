@@ -17,6 +17,7 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held);
 void L4S_UsbLost(void);
 bool L4S_HandleUart(uint32_t port, const uint8_t *body, size_t size);
 const L4S_State *L4S_GetState(void);
+uint64_t L4S_GetUtc(void);
 void L4S_ProcessKeys(KEY_Code_t key, bool pressed, bool held);
 const L4S_MenuState *L4S_GetMenu(void);
 const L4S_Store *L4S_GetStore(void);

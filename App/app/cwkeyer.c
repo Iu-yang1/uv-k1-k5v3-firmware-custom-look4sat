@@ -397,7 +397,8 @@ void CW_StartProperRoger(void)
 {
     if (gCW_Recording || gCW_PlaybackActive) return;
 
-    strcpy(s_playback_buf, "R");
+    s_playback_buf[0] = 'R';
+    s_playback_buf[1] = '\0';
     s_play_long_dah = true;
     CW_BeginPlayback(false, 0);
 

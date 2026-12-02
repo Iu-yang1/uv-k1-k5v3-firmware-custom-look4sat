@@ -6,8 +6,10 @@
 
 /* One firmware-bound, independently linked synchronous code bank.
  * Not a third-party app format. Code and constants are in the same bank.
- * No asynchronous services or SPI writes are allowed while it owns the
- * sector-cache workspace; the caller provides read-only inputs/services. */
+ * No nested bank calls or use of the sector-cache workspace by callbacks.
+ * Raw NOR command callbacks may start erase/program operations provided
+ * the command consumes its input synchronously and bank loading waits
+ * until WIP clears. No callback may retain a bank-local pointer. */
 #define FW_CODE_VMA 0x20000280u
 #define FW_CODE_MAX 4096u
 typedef struct {

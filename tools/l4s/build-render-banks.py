@@ -6,7 +6,7 @@ import sys
 import zlib
 from pathlib import Path
 
-NAMES = ("status", "menu", "storage", "native_menu_value", "native_menu_layout", "ephemeris", "ephemeris_tracking", "reply")
+NAMES = ("status", "menu", "storage", "native_menu_value", "native_menu_layout", "ephemeris", "ephemeris_tracking", "reply", "profile_tick", "macro_tick")
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "App/apps"))
 from pack_banked_app import lz4_block
 
@@ -123,7 +123,9 @@ def main():
                                          "native_menu_layout":"App/ui/menu_layout_bank.c",
                                          "ephemeris":"App/app/l4s_ephemeris_bank.c",
                                          "ephemeris_tracking":"App/app/l4s_ephemeris_bank.c",
-                                         "reply":"App/app/l4s_reply_bank.c"}.get(name,"App/ui/l4s_render_bank.c")),
+                                         "reply":"App/app/l4s_reply_bank.c",
+                                         "profile_tick":"App/app/l4s_transaction_bank.c",
+                                         "macro_tick":"App/app/l4s_transaction_bank.c"}.get(name,"App/ui/l4s_render_bank.c")),
                         "-Wl,-T," + str(args.root / "App/ui/l4s_render_bank.ld"),
                         "-Wl,--gc-sections", "-Wl,--build-id=none",
                         "-Wl,--no-warn-rwx-segment", "-lgcc", "-o", str(elf)], check=True)
@@ -147,7 +149,9 @@ def main():
                       "const FW_CodeImage native_menu_layout_image = " + entries[4].strip().rstrip(",") + ";",
                       "const FW_CodeImage l4s_ephemeris_image = " + entries[5].strip().rstrip(",") + ";",
                       "const FW_CodeImage l4s_ephemeris_tracking_image = " + entries[6].strip().rstrip(",") + ";",
-                      "const FW_CodeImage l4s_reply_image = " + entries[7].strip().rstrip(",") + ";"])
+                      "const FW_CodeImage l4s_reply_image = " + entries[7].strip().rstrip(",") + ";",
+                      "const FW_CodeImage l4s_profile_tick_image = " + entries[8].strip().rstrip(",") + ";",
+                      "const FW_CodeImage l4s_macro_tick_image = " + entries[9].strip().rstrip(",") + ";"])
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text("\n".join(generated) + "\n", encoding="utf-8")
 

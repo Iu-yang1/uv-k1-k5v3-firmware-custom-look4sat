@@ -125,6 +125,26 @@ uint8_t L4S_StoreFinish(L4S_Store *s,uint32_t transaction) {
 }
 void L4S_StoreConfirm(L4S_Store *s) {if(s->phase==L4S_STORE_CONFIRM)s->phase=L4S_STORE_HEADER;}
 void L4S_StoreCancel(L4S_Store *s) {if(L4S_StoreBusy(s) && !s->committing)s->cancel=true;}
+#ifdef ENABLE_L4S_RENDER_BANKS
+#include "fw_code.h"
+#include "l4s_transaction_bank.h"
+extern const FW_CodeImage l4s_profile_tick_image;
+void L4S_StoreTick(L4S_Store *s,uint32_t now) {
+    if(!L4S_StoreBusy(s)&&!s->cancel)return;
+    if(s->ops->busy()){
+        if(s->pending && (uint32_t)(now-s->io_started)>3000){
+            s->phase=L4S_STORE_FAILED;s->error=12;
+        }
+        return;
+    }
+    /* No bank load while waiting for an upload or confirmation. */
+    if(!s->pending&&!s->cancel&&(s->phase==L4S_STORE_UPLOAD||s->phase==L4S_STORE_CONFIRM))return;
+    L4S_TransactionCall call={s,now,0};
+    if(!FW_CODE_Run(&l4s_profile_tick_image,&call)){
+        s->pending=false;s->phase=L4S_STORE_FAILED;s->error=12;
+    }
+}
+#else
 static void fail(L4S_Store *s) {s->phase=L4S_STORE_FAILED;s->error=12;}
 static bool program(L4S_Store *s,uint32_t address,const void *data,unsigned n,uint32_t now) {
     if(!s->ops->program(address,data,n)){fail(s);return false;}s->pending=true;s->io_started=now;return true;
@@ -194,6 +214,7 @@ void L4S_StoreTick(L4S_Store *s,uint32_t now) {
     default:break;
     }
 }
+#endif
 unsigned L4S_StoreStatus(const L4S_Store *s,uint16_t step,uint8_t out[20]) {
     memset(out,0,20);out[0]=1;out[1]=s->phase;out[2]=s->progress;out[3]=s->error;
     out[4]=(L4S_StoreBusy(s)?1:0)|(s->read_only?2:0)|(s->pending?4:0);out[5]=s->used;out[6]=56;

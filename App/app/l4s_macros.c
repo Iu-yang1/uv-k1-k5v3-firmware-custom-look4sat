@@ -75,6 +75,22 @@ size_t L4S_MacrosReply(const L4S_Macros *s,const uint8_t *p,size_t n,uint8_t *ou
     if(out[1]<L4S_MACRO_SLOTS)out[9]=L4S_MacrosRead(s,out[1],out+10);
     return 10+out[9];
 }
+#ifdef ENABLE_L4S_RENDER_BANKS
+#include "fw_code.h"
+#include "l4s_transaction_bank.h"
+extern const FW_CodeImage l4s_macro_tick_image;
+void L4S_MacrosTick(L4S_Macros *s,uint32_t now,uint32_t session){
+    if(!L4S_MacrosBusy(s))return;
+    if(session!=s->session&&!s->committing)s->cancel=true;
+    if(s->ops->busy()){
+        if(s->pending&&(uint32_t)(now-s->io_started)>3000){s->error=12;s->phase=L4S_MACRO_FAILED;}
+        return;
+    }
+    if(!s->pending&&!s->cancel&&(s->phase==L4S_MACRO_UPLOAD||s->phase==L4S_MACRO_CONFIRM))return;
+    L4S_TransactionCall call={s,now,session};
+    if(!FW_CODE_Run(&l4s_macro_tick_image,&call)){s->pending=false;s->error=12;s->phase=L4S_MACRO_FAILED;}
+}
+#else
 static void fail(L4S_Macros *s){s->error=12;s->phase=L4S_MACRO_FAILED;}
 static bool program(L4S_Macros *s,uint32_t address,const uint8_t *data,unsigned n,uint32_t now){
     if(!s->ops->program(address,data,n)){fail(s);return false;}
@@ -109,3 +125,5 @@ void L4S_MacrosTick(L4S_Macros *s,uint32_t now,uint32_t session){
     default:break;
     }
 }
+
+#endif

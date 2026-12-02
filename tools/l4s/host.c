@@ -191,6 +191,12 @@ EXPORT bool Host_MenuKey(unsigned key) {
     state.menu_open=menu.open;return apply;
 }
 EXPORT void Host_MenuDraft(L4S_UserConfig *config) {*config=menu.draft;}
+EXPORT uint8_t Host_LiveTune(unsigned rx,unsigned tx_hz,int rx_corr,int tx_corr) {
+    L4S_UserConfig draft=state.settings;
+    draft.rx_base_hz=rx;draft.tx_base_hz=tx_hz;
+    draft.rx_correction_hz=rx_corr;draft.tx_correction_hz=tx_corr;
+    return L4S_LocalTune(&state,&draft);
+}
 EXPORT void Host_ArmNext(uint8_t choice) { state.settings.arm_tone=choice;state.arm_next=true; }
 EXPORT size_t Host_Encode(const uint8_t *body,size_t n,uint8_t *out) { return L4S_EncodeFrame(body,n,out); }
 

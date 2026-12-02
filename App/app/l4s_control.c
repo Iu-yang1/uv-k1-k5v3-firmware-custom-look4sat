@@ -589,6 +589,8 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
             if (pressed) {
                 const bool busy=state.tx_window_open || !can_retune() || GPIO_IsPttPressed() ||
                     (menu.index==L4S_MENU_RX_MODE && state.tx_mode!=L4S_CW_MODE);
+                const bool live_edit=state.session && !busy && menu.editing &&
+                    menu.index>=10 && menu.index<=13 && (key==KEY_UP || key==KEY_DOWN);
                 if (L4S_MenuKey(&menu,key,busy)) {
                     if(menu.index==L4S_MENU_RX_MODE) {
                         if(!apply_rx_mode(menu.draft.mode)) menu.error=4;
@@ -609,6 +611,13 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
                             state.pair_ready=false;state.profile_generation++;
                             menu.open=false;
                         } else if(result!=L4S_ACCEPTED)menu.error=result;
+                    }
+                }
+                if(live_edit && memcmp(&menu.draft.rx_base_hz,&state.settings.rx_base_hz,4*sizeof(uint32_t))) {
+                    uint8_t result=L4S_LocalTune(&state,&menu.draft);
+                    if(result!=L4S_APPLIED) {
+                        memcpy(&menu.draft.rx_base_hz,&state.settings.rx_base_hz,4*sizeof(uint32_t));
+                        menu.error=result;
                     }
                 }
                 if (!menu.open) key_release_latch=true;

@@ -30,7 +30,7 @@ enum { L4S_TX_OFF, L4S_TX_VOICE, L4S_TX_CW, L4S_TX_LOCAL };
 enum { L4S_CW_IDLE, L4S_CW_QUEUED, L4S_CW_SENDING, L4S_CW_DONE, L4S_CW_CANCELLED, L4S_CW_FAILED };
 enum { L4S_CAP_PAIR = 1u, L4S_CAP_PTT = 2u, L4S_CAP_CW = 4u, L4S_CAP_TONE = 8u,
        L4S_CAP_LIVE_FM = 16u, L4S_CAP_LIVE_CW = 32u, L4S_CAP_CONTEXT = 64u, L4S_CAP_SETTINGS = 128u, L4S_CAP_PROFILES = 256u, L4S_CAP_STORE = 512u,
-       L4S_CAP_CW_OPTIONS=1024u,L4S_CAP_MACROS=2048u,L4S_CAP_DIAGNOSTICS=4096u,L4S_CAP_PASS_INFO=8192u,L4S_CAP_FOUR_MACROS=16384u,L4S_CAP_EPHEMERIS=65536u };
+       L4S_CAP_CW_OPTIONS=1024u,L4S_CAP_MACROS=2048u,L4S_CAP_DIAGNOSTICS=4096u,L4S_CAP_PASS_INFO=8192u,L4S_CAP_FOUR_MACROS=16384u,L4S_CAP_EPHEMERIS=65536u,L4S_CAP_REFERENCE_REVISION=131072u };
 
 typedef struct {
     uint32_t rx_hz, tx_hz, revision;
@@ -100,6 +100,7 @@ void L4S_Init(L4S_State *s, const L4S_Ops *ops);
 void L4S_Tick(L4S_State *s, uint32_t now);
 void L4S_Abort(L4S_State *s, uint8_t reason);
 uint8_t L4S_LocalPtt(L4S_State *s, bool pressed, uint32_t now);
+uint8_t L4S_LocalTune(L4S_State *s,const L4S_UserConfig *draft);
 void L4S_StopTx(L4S_State *s, uint8_t reason);
 /* Input/output are the unobfuscated body, including legacy ID/size header. */
 size_t L4S_Handle(L4S_State *s, const uint8_t *body, size_t length, uint32_t now, uint8_t *reply);

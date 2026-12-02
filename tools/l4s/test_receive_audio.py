@@ -86,7 +86,7 @@ static bool L4S_Active(void) {return true;}
         harness += '\n'+function(cwapp, 'void CW_EndTxNow(')
         harness += '\n'+function(control, 'static bool apply_rx_mode(')
         harness += '\n'+function(control, 'static void prefer_usb_receive_for_saved_cw(')
-        harness += '\n'+function(settings, 'static uint8_t change(')
+        harness += '\n#include "l4s_menu_edit.inc"\n'
         harness += '\n'+function(settings, 'bool L4S_MenuKey(')
         harness += '\n'+function(rit, 'uint32_t CW_RIT_RxFrequency(')
         harness += r'''

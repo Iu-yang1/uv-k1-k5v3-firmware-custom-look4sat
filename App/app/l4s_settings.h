@@ -25,6 +25,7 @@ typedef struct {
     uint16_t step_hz;
     uint16_t correction_step_hz;
 } L4S_MenuState;
+typedef struct { L4S_MenuState *menu; int direction; } L4S_MenuEditCall;
 void L4S_DefaultConfig(L4S_UserConfig *config);
 /* Preserve the protocol/profile 0-6 loudness curve with the native 0-15 gain scale. */
 uint8_t L4S_NativeSidetoneLevel(uint8_t volume);

@@ -25,6 +25,8 @@ typedef struct {
     uint16_t step_hz;
     uint16_t correction_step_hz;
 } L4S_MenuState;
+/* First byte distinguishes an editor call from a render context. */
+typedef struct {uint8_t action;L4S_MenuState *menu;KEY_Code_t key;bool busy,apply;} L4S_MenuKeyCall;
 void L4S_DefaultConfig(L4S_UserConfig *config);
 /* Preserve the protocol/profile 0-6 loudness curve with the native 0-15 gain scale. */
 uint8_t L4S_NativeSidetoneLevel(uint8_t volume);

@@ -153,10 +153,11 @@ static void utc_label(const L4S_RenderContext *c,char *text)
 {
     const L4S_RenderOps *o=c->ops;
     if(c->utc_ms){
-        /* Reduce epoch ms in 16-bit chunks using only 32-bit arithmetic. */
-        uint32_t m=0;
-        for(int i=48;i>=0;i-=16){
-            for(unsigned bit=0;bit<16;bit++)m=(m*2u+((uint32_t)(c->utc_ms>>(i+15-bit))&1u))%86400000u;
+        /* Valid UTC anchors (2020–2100) have a high word below one day. */
+        uint32_t m=(uint32_t)(c->utc_ms>>32),low=(uint32_t)c->utc_ms;
+        for(unsigned i=0;i<32;i++){
+            m=(m<<1)|(low>>31);low<<=1;
+            if(m>=86400000u)m-=86400000u;
         }
         o->format(text,32,"%02u:%02uZ",(unsigned)(m/3600000u),(unsigned)(m/60000u%60u));
     }else o->format(text,32,"--:--Z");

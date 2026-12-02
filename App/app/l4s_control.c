@@ -276,6 +276,11 @@ static void apply_tone(FREQ_Config_t *target,uint8_t choice)
     target->Code=choice ? choice-1 : 0;
 }
 
+static __attribute__((noinline)) void apply_cw_config(const L4S_UserConfig *c)
+{
+    gEeprom.CW_KEY_WPM=c->wpm;gEeprom.CW_TONE_FREQUENCY=c->pitch;gEeprom.CW_SIDETONE_LEVEL=L4S_NativeSidetoneLevel(c->volume);
+    gEeprom.CW_HANG_10MS=c->cw_hang?c->cw_hang:30;gEeprom.CW_KEYER_MODE=c->cw_hang?c->cw_keyer:1;gEeprom.CW_FARNSWORTH_WPM=c->cw_spacing;
+}
 static bool apply_user_config(const L4S_UserConfig *c)
 {
     if (!L4S_ValidConfig(c) || !can_retune() || state.tx_window_open || GPIO_IsPttPressed()) return false;
@@ -284,8 +289,7 @@ static bool apply_user_config(const L4S_UserConfig *c)
     gTxVfo->Modulation=fm ? MODULATION_FM : MODULATION_CW;
     if(fm) gRxVfo->CHANNEL_BANDWIDTH=gTxVfo->CHANNEL_BANDWIDTH=c->mode==3 ? BANDWIDTH_NARROW : BANDWIDTH_WIDE;
     gTxVfo->OUTPUT_POWER=c->power;
-    gEeprom.CW_KEY_WPM=c->wpm;gEeprom.CW_TONE_FREQUENCY=c->pitch;gEeprom.CW_SIDETONE_LEVEL=L4S_NativeSidetoneLevel(c->volume);
-    gEeprom.CW_HANG_10MS=c->cw_hang?c->cw_hang:30;gEeprom.CW_KEYER_MODE=c->cw_hang?c->cw_keyer:1;gEeprom.CW_FARNSWORTH_WPM=c->cw_spacing;
+    apply_cw_config(c);
     gEeprom.SQUELCH_LEVEL=c->squelch;
     apply_tone(&gTxVfo->freq_config_TX,fm ? c->tx_tone : 0);
     apply_tone(&gRxVfo->freq_config_RX,fm ? c->rx_tone : 0);
@@ -600,11 +604,10 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
                     if(menu.index==L4S_MENU_RX_MODE) {
                         if(!apply_rx_mode(menu.draft.mode)) menu.error=4;
                     } else if(menu.index==6||menu.index==7||menu.index==8||(menu.index>=14&&menu.index<=16)){
-                        L4S_UserConfig c=state.settings;
-                        c.wpm=menu.draft.wpm;c.pitch=menu.draft.pitch;c.volume=menu.draft.volume;
-                        c.cw_hang=menu.draft.cw_hang;c.cw_keyer=menu.draft.cw_keyer;c.cw_spacing=menu.draft.cw_spacing;
-                        if(apply_user_config(&c)){state.settings=c;state.user_modified=true;state.profile_generation++;}
-                        else menu.error=4;
+                        apply_cw_config(&menu.draft);
+                        memcpy(&state.settings.wpm,&menu.draft.wpm,3);
+                        memcpy(&state.settings.cw_hang,&menu.draft.cw_hang,3);
+                        state.user_modified=true;state.profile_generation++;
                     }
                     else if ((menu.arm_next && ((menu.draft.mode!=0 && menu.draft.mode!=3) || !menu.draft.arm_tone))) menu.error=3;
                     else {

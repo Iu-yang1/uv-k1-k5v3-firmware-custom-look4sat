@@ -1,5 +1,10 @@
 /* Independently linked at the existing 4 KiB Overlay VMA. */
 #include "l4s_render.inc"
+#if L4S_RENDER_PAGE == 1
+#define L4S_MENU_KEY_DECL static bool menu_key(L4S_MenuState *m,KEY_Code_t key,bool busy)
+#include "app/l4s_menu_key.inc"
+#undef L4S_MENU_KEY_DECL
+#endif
 
 __attribute__((section(".text.entry")))
 void l4s_render_entry(const void *context)
@@ -8,7 +13,10 @@ void l4s_render_entry(const void *context)
 #if L4S_RENDER_PAGE == 0
     render_status(c);
 #elif L4S_RENDER_PAGE == 1
-    render_menu(c);
+    if(*(const uint8_t *)context){
+        L4S_MenuKeyCall *q=(L4S_MenuKeyCall *)context;
+        q->apply=menu_key(q->menu,q->key,q->busy);
+    }else render_menu(c);
 #elif L4S_RENDER_PAGE == 2
     render_storage(c);
 #else

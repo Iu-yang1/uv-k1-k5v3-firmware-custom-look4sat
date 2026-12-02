@@ -1,0 +1,3 @@
+# L4S 40 KiB geometry bridge
+
+This branch is based on the previous released main firmware, not on the experimental operator UI. It preserves the first 24 KiB of each logical firmware pack and existing L4E2 banks. Export/erase APP slots 72–81 under the previous 81-slot firmware before installation. The bridge advertises 40 KiB capacity but its own pack must fit the old 24 KiB installer; CI asserts that on both L4S and L4S8K. After installation and reboot, verify 71 slots and 40 KiB capacity in patched UV Studio before installing a larger image. Never boot a firmware which exposes retired APP slots after allocating their sectors to resources. No physical device validation yet.

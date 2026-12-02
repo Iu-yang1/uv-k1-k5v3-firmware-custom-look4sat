@@ -146,7 +146,11 @@ uint8_t MB_SlotWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32_
 /* Second continuation: one sector per firmware slot, in the retired app range. */
 #define MB_ASSET_EXT_BASE       0x001A4000u
 #define MB_ASSET_EXT_SIZE       0x00001000u
-#define MB_ASSET_CAPACITY       0x00006000u
+/* Third continuation: 16 KiB per firmware slot. Keep the first 24 KiB
+ * addresses stable so existing V2 packs remain readable without migration. */
+#define MB_ASSET_EXTRA_BASE     0x00190000u
+#define MB_ASSET_EXTRA_SIZE     0x00004000u
+#define MB_ASSET_CAPACITY       0x0000A000u
 #define MB_ASSET_HEADER_SIZE    32u             /* sizeof(fw_assets_header_t)       */
 
 uint8_t MB_AssetValidate(uint8_t slot, const uint8_t *build_id, uint32_t payload_size,
@@ -188,7 +192,8 @@ uint8_t MB_AssetWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32
 /*   0x0F0000  bank 4 config  (64 KiB)                 ]                      */
 /*   0x100000  multiboot state A (4 KiB marker)        ] shared               */
 /*   0x101000  multiboot state B (4 KiB marker)        ] redundant            */
-/*   0x102000  81 overlay apps (648 KiB)                                          */
+/*   0x102000  71 overlay apps (568 KiB)                                          */
+/*   0x190000  new asset continuation (5 x 16 KiB)                            */
 /*   0x1A4000  extra asset sectors (5 x 4 KiB)                              */
 /*   0x1A9000  L4E2 ownership tokens (4 KiB)                                             */
 /*   0x1AA000  L4E2 bank A (64 KiB)                                         */

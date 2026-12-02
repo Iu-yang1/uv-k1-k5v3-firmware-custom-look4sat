@@ -11,6 +11,92 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "App/apps"))
 from pack_banked_app import lz4_block
 
 
+def lz4_optimal(data):
+    """Minimum-size LZ4 parse using longest prior matches (4 KiB banks).
+    Every shorter prefix of a longest match is legal. Keep the required five
+    final literals and the twelve-byte last-match-start rule.
+    """
+    n = len(data)
+    cost = [n * 2 + 32] * (n + 1)
+    pred = [None] * (n + 1)
+    cost[0] = 0
+    seen = {}
+    def ext(length, threshold):
+        return 0 if length < threshold else 1 + (length - threshold) // 255
+    for pos in range(max(0, n - 11)):
+        key = data[pos:pos+4]
+        candidates = seen.setdefault(key, [])
+        best, offset = 0, 0
+        for prev in reversed(candidates):
+            length = 4
+            while pos + length < n - 5 and data[prev+length] == data[pos+length]:
+                length += 1
+            if length > best:
+                best, offset = length, pos - prev
+                if length == n - 5 - pos:
+                    break
+        candidates.append(pos)
+        if best < 4:
+            continue
+        anchor = min(range(pos + 1), key=lambda i: cost[i] + pos-i + ext(pos-i,15))
+        base = cost[anchor] + pos-anchor + ext(pos-anchor,15) + 3
+        for length in range(4, best + 1):
+            end = pos + length
+            value = base + ext(length-4,15)
+            if value < cost[end]:
+                cost[end] = value
+                pred[end] = (anchor,pos,offset)
+    end = min(range(max(0,n-5)+1), key=lambda i: cost[i]+n-i+ext(n-i,15)+1)
+    sequences = []
+    anchor = end
+    while anchor:
+        before,pos,offset = pred[anchor]
+        sequences.append((before,pos,offset,anchor-pos))
+        anchor = before
+    out = bytearray()
+    def extra(length):
+        while length >= 255:
+            out.append(255)
+            length -= 255
+        out.append(length)
+    for before,pos,offset,length in reversed(sequences):
+        literals = pos-before
+        match = length-4
+        out.append((min(literals,15)<<4)|min(match,15))
+        if literals>=15: extra(literals-15)
+        out.extend(data[before:pos])
+        out.extend(offset.to_bytes(2,"little"))
+        if match>=15: extra(match-15)
+    literals = n-end
+    out.append(min(literals,15)<<4)
+    if literals>=15: extra(literals-15)
+    out.extend(data[end:])
+    return bytes(out)
+
+
+def verify_lz4(packed, raw):
+    """Independent block decoder: build-time round-trip before emitting C."""
+    pos=0
+    out=bytearray()
+    def length(value):
+        nonlocal pos
+        if value==15:
+            while True:
+                b=packed[pos];pos+=1;value+=b
+                if b!=255: break
+        return value
+    while pos<len(packed):
+        token=packed[pos];pos+=1
+        count=length(token>>4)
+        out.extend(packed[pos:pos+count]);pos+=count
+        if pos==len(packed): break
+        offset=int.from_bytes(packed[pos:pos+2],"little");pos+=2
+        if not 0<offset<=len(out): raise ValueError("invalid LZ4 offset")
+        count=length(token&15)+4
+        for _ in range(count): out.append(out[-offset])
+    if out!=raw: raise ValueError("LZ4 round-trip mismatch")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--cc", required=True)
@@ -46,7 +132,8 @@ def main():
             raise ValueError(f"{name}: invalid bank size {len(payload)}")
         symbol = "l4s_render_" + name
         # Keep the frequently refreshed status display as one direct DMA read.
-        packed = lz4_block(payload)
+        packed = min(lz4_block(payload), lz4_optimal(payload), key=len)
+        verify_lz4(packed,payload)
         stored = packed if len(packed) < len(payload) else payload
         generated.append(f"static const uint8_t {symbol}[] FW_ASSET = {{")
         for offset in range(0, len(stored), 16):

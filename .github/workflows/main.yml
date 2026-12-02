@@ -2,7 +2,7 @@ name: Build Firmware and Modules
 
 on:
   push:
-    branches: [ main, 'fix/uvk1-usb-reenumeration-*' ]
+    branches: [ main, 'fix/uvk1-usb-reenumeration-*', 'bridge/l4s-40k' ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -32,6 +32,18 @@ jobs:
       run: |
         cd tools/l4s
         python3 -m unittest -v test_port_layout
+
+    - name: Verify bridge fits the previous 24 KiB installer
+      run: |
+        python3 - <<'PY'
+        from pathlib import Path
+        for preset in ('L4S','L4S8K'):
+            packs=list(Path('build',preset).glob('*.assets.bin'))
+            assert len(packs)==1, (preset,packs)
+            size=packs[0].stat().st_size
+            assert size<=24*1024, (preset,size)
+            print(preset, size, 'bytes: compatible with 24 KiB installer')
+        PY
 
     - name: Audit linked memory and compare L4S baseline
       run: python3 tools/memory_audit.py --build build --output build/memory-audit.json

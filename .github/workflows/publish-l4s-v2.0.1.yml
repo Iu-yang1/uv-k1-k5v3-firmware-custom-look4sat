@@ -1,0 +1,155 @@
+name: Publish L4S V2.0.1
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: write
+  actions: read
+  pull-requests: write
+
+concurrency:
+  group: l4s-v2.0.1-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'Iu-yang1/uv-k1-k5v3-firmware-custom-look4sat' && github.event.pull_request.number == 11 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/uvk1-usb-reenumeration-l4s-reference-sync'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: l4s-v2.0.1
+      VERIFIED_SHA: ${{ github.event.pull_request.head.sha }}
+      EXPECTED_BASE: 188eaa715c2e9e852524a0be9cbe196ea6dd6960
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Await exact candidate's independent CI gates
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$VERIFIED_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/11" --jq .head.sha)" = "$VERIFIED_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$EXPECTED_BASE"
+          git diff --exit-code "$VERIFIED_SHA" "$GITHUB_SHA" -- .
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing replacement"; exit 1
+          fi
+          for entry in 'main.yml BUILD_RUN' 'l4s-quality.yml QUALITY_RUN' 'uvstudio-compat.yml STUDIO_RUN'; do
+            read -r workflow variable <<< "$entry"
+            ready=false
+            for attempt in $(seq 1 100); do
+              data=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?head_sha=$VERIFIED_SHA&event=pull_request&per_page=10")
+              run=$(jq -r '.workflow_runs | sort_by(.id) | last // {} | .id // empty' <<< "$data")
+              if [ -n "$run" ]; then
+                result=$(jq -r '.workflow_runs | sort_by(.id) | last | .conclusion // "pending"' <<< "$data")
+                echo "$workflow run $run: $result"
+                if [ "$result" = success ]; then
+                  echo "$variable=$run" >> "$GITHUB_ENV"
+                  ready=true; break
+                elif [ "$result" != pending ]; then
+                  echo "Candidate gate failed: $workflow $result"; exit 1
+                fi
+              fi
+              sleep 15
+            done
+            test "$ready" = true
+          done
+      - name: Download verified candidate artifacts
+        run: |
+          set -euo pipefail
+          gh run download "$BUILD_RUN" -R "$GITHUB_REPOSITORY" -n firmware-artifact -D verified/firmware
+          gh run download "$BUILD_RUN" -R "$GITHUB_REPOSITORY" -n firmware-memory-audit -D verified/audit
+          gh run download "$STUDIO_RUN" -R "$GITHUB_REPOSITORY" -n uvstudio-l4s -D verified/uvstudio
+          gh run download "$QUALITY_RUN" -R "$GITHUB_REPOSITORY" -n aislop-pr-review -D verified/aislop
+      - name: Validate FWA1/FWAT packages and prepare migration-safe release assets
+        run: |
+          mkdir -p dist
+          python3 - <<'PY'
+          import json, os, shutil, struct, zlib
+          from pathlib import Path
+          root=Path('verified/firmware')
+          out=Path('dist')
+          records={}
+          for preset,stem,label in [
+              ('L4S','look4sat.f4hwn630','L4S'),
+              ('L4S8K','look4sat.f4hwn630.8k','L4S8K'),
+              ('Fusion','f4hwn.fusion','Fusion-recovery')]:
+              candidates=[p for p in root.rglob(stem+'.bin') if p.parent.name==preset]
+              assert len(candidates)==1,(preset,candidates)
+              p=candidates[0]
+              blob=p.read_bytes()
+              magic,ni,np,crc=struct.unpack('<4sIII',blob[-16:])
+              assert magic==b'FWAT' and ni+np+16==len(blob)
+              assert 8<=ni<=120832-256 and 32<=np<=24576
+              assert zlib.crc32(blob[:-16])&0xffffffff==crc
+              image,pack=blob[:ni],blob[ni:-16]
+              pm,pv,hs,ps,pc,_=struct.unpack('<4sHHII16s',pack[:32])
+              assert (pm,pv,hs)==(b'FWA1',1,32) and ps+32==np
+              assert zlib.crc32(pack[32:])&0xffffffff==pc
+              sp,reset=struct.unpack('<II',image[:8])
+              assert 0x20000000<=sp<0x20008000 and reset&1
+              for suffix,expected in [('.image.bin',image),('.assets.bin',pack)]:
+                  assert p.with_name(stem+suffix).read_bytes()==expected
+              name=f'{label}-v2.0.1-k1-k5v3.bin'
+              shutil.copy2(p,out/name)
+              records[name]={'image_bytes':ni,'flash_free_bytes':120832-ni,'asset_bytes':np,'asset_free_bytes':24576-np,'package_crc32':f'{crc:08x}'}
+          apps=list(root.rglob('*.app'))
+          assert apps and any(p.name=='Look4Sat.app' for p in apps)
+          import zipfile
+          with zipfile.ZipFile(out/'Overlay-Apps-v2.0.1.zip','w',zipfile.ZIP_DEFLATED) as z:
+              assert len({p.name for p in apps})==len(apps)
+              for p in sorted(apps): z.write(p,p.name)
+          studio=Path('verified/uvstudio')
+          assert (studio/'js/flash.js').is_file()
+          shutil.make_archive(str(out/'UV-Studio-L4S-v2.0.1'),'zip',studio)
+          audit=list(Path('verified/audit').rglob('memory-audit.json'))
+          assert len(audit)==1
+          shutil.copy2(audit[0],out/'memory-audit.json')
+          review=list(Path('verified/aislop').rglob('aislop-report.json'))
+          assert len(review)==1
+          report=json.loads(review[0].read_text())
+          assert report['summary']['errors']==0
+          shutil.copy2(review[0],out/'aislop-report.json')
+          (out/'verification.json').write_text(json.dumps({'source_commit':os.environ['VERIFIED_SHA'],'verified_firmware_commit':os.environ['VERIFIED_SHA'],'runs':[int(os.environ[k]) for k in ('BUILD_RUN','QUALITY_RUN','STUDIO_RUN')],'hardware_validation':'not performed','packages':records},indent=2)+'\n')
+          PY
+          cp docs/l4s-offline-ephemeris.md dist/INSTALL.md
+          cat >> dist/INSTALL.md <<'EOF'
+
+          ## V2.0.1 installation notes
+          Only UV-K1 / UV-K5 V3 PY32F071. Back up calibration, channels, configuration and apps before changing firmware. Clear retired app slots 82–100 using the old compatible installer first.
+          Use the included adapted UV Studio and its firmware-package installation flow; run the extracted Studio locally using a Web Serial-capable browser. Use L4S (4 KiB window) by default. The L4S8K variant has only 816 B linked SRAM margin.
+          The .bin files are combined image + FWA1 assets + FWAT trailer. Do not write the entire .bin directly into internal MCU flash or use it as a raw UF2 image. Do not use an old allocator or old installer against the new layout. The Fusion file is also a package, not a bare recovery image.
+          V2.0.1 adds immediate online handset base-frequency and calibration edits, reference-revision checked tuning pairs, and compact external menu editing code. Firmware build, host regression, installer compatibility and aislop are gated before publication. Physical USB, flash timing, runtime stack watermark and RF testing remain outstanding. Paired Android version: 4.4.8-ba7opf-orekit.15.10 (Android CI used the earlier protocol-compatible c622358c firmware). Prior releases are retained.
+          EOF
+          (cd dist && sha256sum * > SHA256SUMS.txt.tmp && mv SHA256SUMS.txt.tmp SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+      - name: Merge verified PR and confirm source identity
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$EXPECTED_BASE"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/11" --jq .head.sha)" = "$VERIFIED_SHA"
+          gh pr merge 11 -R "$GITHUB_REPOSITORY" --merge --match-head-commit "$VERIFIED_SHA" --subject "release: L4S V2.0.1"
+          merged=$(gh api "repos/$GITHUB_REPOSITORY/pulls/11" --jq .merge_commit_sha)
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/11" --jq .merged)" = true
+          git fetch origin main
+          test "$(git rev-parse origin/main)" = "$merged"
+          git diff --exit-code "$VERIFIED_SHA" "$merged" -- .
+          echo "RELEASE_SHA=$merged" >> "$GITHUB_ENV"
+          jq --arg sha "$merged" '.source_commit = $sha' dist/verification.json > dist/verification.json.tmp
+          mv dist/verification.json.tmp dist/verification.json
+          (cd dist && rm SHA256SUMS.txt && sha256sum * > SHA256SUMS.txt.tmp && mv SHA256SUMS.txt.tmp SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+      - name: Archive verified release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: l4s-v2.0.1-verified-package
+          path: dist/
+          if-no-files-found: error
+      - name: Publish formal V2.0.1 release
+        run: |
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" --latest \
+            --title "Look4Sat L4S V2.0.1 — live reference synchronization" --notes-file dist/INSTALL.md
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,assets

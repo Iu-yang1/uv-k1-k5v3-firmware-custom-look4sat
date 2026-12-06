@@ -191,13 +191,61 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(0, Snapshot.parse(reply).tx_state)
         self.assertEqual(1, self.fw.lib.Host_Leaves())
 
-    def test_replay_does_not_refresh_watchdog(self):
+    def test_one_lost_reply_retry_renews_watchdog_but_replays_cannot_hold_session(self):
         seq = self.seq
         self.send(KEEPALIVE)
         self.now += 1000
-        self.send(KEEPALIVE, sequence=seq)
-        self.now += 501
+        self.assertEqual(0, self.send(KEEPALIVE, sequence=seq)[5])
+        self.now += 1000
+        self.assertEqual(0, self.send(KEEPALIVE, sequence=seq)[5])
+        self.now += 500
         self.assertEqual(3, self.send(STATUS)[5])
+
+    def test_lost_ptt_reply_retry_does_not_rekey_or_extend_tx_start(self):
+        self.ready()
+        seq = self.seq
+        data = b'\1'+struct.pack('<I', 1)
+        self.assertEqual(0, self.send(PTT, data)[5])
+        started = self.fw.lib.Host_TxStarted()
+        self.now += 1000
+        self.assertEqual(0, self.send(PTT, data, sequence=seq)[5])
+        self.assertEqual(1, self.fw.lib.Host_Starts())
+        self.assertEqual(started, self.fw.lib.Host_TxStarted())
+        self.now += 1499
+        self.fw.lib.Host_Tick(self.now)
+        self.assertEqual(0, self.fw.lib.Host_Leaves())
+        self.now += 1
+        self.fw.lib.Host_Tick(self.now)
+        self.assertEqual(1, self.fw.lib.Host_Leaves())
+
+    def test_stale_changed_or_rejected_retry_cannot_renew_watchdog(self):
+        for kind in ('stale', 'changed', 'rejected', 'wrong_session'):
+            with self.subTest(kind=kind):
+                self.setUp()
+                seq = self.seq
+                command = TONE if kind == 'rejected' else KEEPALIVE
+                payload = b'\xff\xff' if kind == 'rejected' else b''
+                self.send(command, payload)
+                if kind == 'stale':
+                    self.send(KEEPALIVE)
+                self.now += 1000
+                self.send(command, b'x' if kind == 'changed' else payload,
+                          sequence=seq, session=99 if kind == 'wrong_session' else None)
+                self.now += 500
+                self.assertEqual(3, self.send(STATUS)[5])
+
+    def test_retry_gap_is_reported_and_expired_session_cannot_be_revived(self):
+        seq = self.seq
+        self.send(KEEPALIVE)
+        self.now += 900
+        self.send(KEEPALIVE, sequence=seq)
+        counters = self.send(DIAGNOSTICS)
+        self.assertEqual(900, struct.unpack_from('<I', counters, 12+4+5*4)[0])
+        seq = self.seq
+        self.send(KEEPALIVE)
+        self.now += 1500
+        self.assertEqual(3, self.send(KEEPALIVE, sequence=seq)[5])
+        self.assertEqual(1, self.fw.lib.Host_Leaves())
 
     def test_transmit_freezes_both_frequencies_and_rejects_updates(self):
         self.ready()

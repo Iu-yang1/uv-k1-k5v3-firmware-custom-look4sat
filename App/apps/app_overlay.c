@@ -43,6 +43,7 @@
 #ifdef ENABLE_L4S_CONTROL
 #include "app/l4s_control.h"
 #include "app/cwkeyer.h"
+#include "app/menu.h"
 #include "app_banked.h"
 #define APP_RESIDENT_API_LEVEL APP_API_L4S
 #else
@@ -1665,7 +1666,7 @@ static uint8_t app_launch(uint8_t slot)
 #ifdef ENABLE_L4S_CONTROL
     if (L4S_Active() || L4S_StoreBusy(L4S_GetStore()) ||
         L4S_MacrosBusy(L4S_GetMacros()) || gCurrentFunction == FUNCTION_TRANSMIT ||
-        gCW_PlaybackActive || gCW_Recording)
+        gCW_PlaybackActive || MENU_IsEditingCwMessage())
         return APP_ERR_BUSY;
 #endif
     app_header_t h;

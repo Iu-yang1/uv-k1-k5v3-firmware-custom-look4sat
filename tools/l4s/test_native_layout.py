@@ -62,6 +62,18 @@ int main(void){
             assert(trace[i].text[0]==(char)('A'+i)&&trace[i].text[1]==0);
         }
     }
+    char edit[93];memset(edit,' ',92);edit[92]=0;
+    edit[0]=1;edit[1]=6;edit[2]='A';edit[3]=' ';edit[4]='B';
+    c.mode=ML_CW_EDIT;c.x1=50;c.x2=127;c.input.cw_edit.text=edit;c.input.cw_edit.capacity=92;
+    for(unsigned i=0;i<92;i++){
+        c.input.cw_edit.cursor=i;used=0;menu_layout_render(&c);
+        assert(used==4&&trace[0].kind=='c'&&strlen(trace[0].text)<=9);
+        assert(!strcmp(trace[1].text,"^")&&trace[1].x1>=50&&trace[1].x1<=114);
+        assert(!strcmp(trace[2].text,"4/46")&&!strcmp(trace[3].text,"Hold MENU"));
+    }
+    c.mode=ML_CW_PREVIEW;c.input.cw_edit.cursor=4;c.input.cw_edit.capacity=5;
+    used=0;menu_layout_render(&c);
+    assert(used==2&&!strcmp(trace[0].text,"sksosA B")&&!strcmp(trace[1].text,"4 chars"));
     return 0;
 }
 '''

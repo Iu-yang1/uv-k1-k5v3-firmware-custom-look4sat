@@ -73,16 +73,14 @@ uint8_t CW_LoadMacro(uint8_t macroIndex, char *buffer, uint8_t bufferSize);
 
 // Save a macro to EEPROM from buffer
 void CW_SaveMacro(uint8_t macroIndex, const char *buffer, uint8_t length);
+// Text editor adapter; validates before writing and verifies the encoded slot.
+bool CW_SaveMacroText(uint8_t macroIndex, const char *text);
 
 // Get the character count for a macro (reads length byte from EEPROM)
 uint8_t CW_GetMacroLength(uint8_t macroIndex);
 
 // Validate if a character is allowed in CW macros (A-Z, 0-9, + , - . / = ? ( & and the prosigns)
 bool CW_ValidateChar(char ch);
-
-// Format macro for display (first N chars)
-// Returns number of characters copied
-uint8_t CW_FormatMacroDisplay(uint8_t macroIndex, char *display, uint8_t maxChars);
 
 // Playback helper: given a decoded character, return pattern (LSB-first) and element length
 // Playback helper: given a decoded character, return pattern (LSB-first) and element length
@@ -99,24 +97,11 @@ typedef enum {
 // Process a morse code element from the keyer
 void CW_EncoderProcessElement(CW_ElementType_t element);
 
-// Recording state management
-extern bool gCW_Recording;
-extern uint8_t gCW_RecordMacroIndex;  // Which macro (0-3)
-extern uint8_t gCW_RecordBuffer[CW_MACRO_MAX_LEN];  // Encoded characters
-extern uint8_t gCW_RecordLength;  // Current length
-extern bool gCW_RecordNewChar;  // Flag: new character ready for display update
-
 // Playback state (moved from cwkeyer.c static)
 extern bool gCW_PlaybackActive;         // true while macro playback is in progress
 extern bool gCW_PlaybackRepeat;         // true if playback should repeat after completion
 extern uint8_t gCW_PlaybackMacroIndex;  // macro being played (0-3)
 extern uint16_t gCW_MessageRepeatCountdown_500ms;  // countdown timer for repeat delay
-
-// Start recording a macro
-void CW_StartRecording(uint8_t macroIndex);
-
-// Stop recording and save
-void CW_StopRecording(void);
 
 // TX character display buffer (for showing what's being transmitted)
 #define CW_TX_DISPLAY_SIZE 16

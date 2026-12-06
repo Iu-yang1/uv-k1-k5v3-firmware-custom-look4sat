@@ -100,11 +100,15 @@ uint8_t L4S_LocalPtt(L4S_State *s, bool pressed, uint32_t now)
     return L4S_APPLIED;
 }
 
+static bool tuning_busy(const L4S_State *s)
+{
+    return s->store_busy || s->tx_window_open || s->owner || s->ops->tx_state();
+}
 /* Online tuning changes RAM first; explicit SAVE still owns flash persistence. */
 uint8_t L4S_LocalTune(L4S_State *s,const L4S_UserConfig *draft)
 {
     if(!s->session || !s->profile_selected || !s->mode_ready) return L4S_NOT_READY;
-    if(s->store_busy || s->tx_window_open || s->owner || s->ops->tx_state() || !s->ops->can_retune()) return L4S_BUSY;
+    if(tuning_busy(s) || !s->ops->can_retune()) return L4S_BUSY;
     if(!L4S_ValidConfig(draft) || !draft->rx_base_hz || (!!draft->tx_base_hz != !!s->settings.tx_base_hz)) return L4S_RANGE;
     int32_t rx_delta=(int32_t)draft->rx_base_hz-(int32_t)s->settings.rx_base_hz+
         draft->rx_correction_hz-s->settings.rx_correction_hz;
@@ -160,6 +164,10 @@ static size_t snapshot(L4S_State *s, uint8_t *p)
     return L4S_SNAPSHOT_SIZE;
 }
 
+static bool editing_busy(const L4S_State *s)
+{
+    return s->menu_open || tuning_busy(s) || !s->ops->can_retune();
+}
 static uint8_t execute(L4S_State *s, uint16_t cmd, const uint8_t *p, size_t n)
 {
     switch (cmd) {
@@ -172,11 +180,12 @@ static uint8_t execute(L4S_State *s, uint16_t cmd, const uint8_t *p, size_t n)
         s->pass_phase=p[0];s->pass_seconds=L4S_Read32(p+1);return L4S_APPLIED;
     case L4S_CW_OPTIONS:{
         if(n==1&&p[0]==0)return L4S_APPLIED;
-        if(n!=7||p[0]!=1)return L4S_BAD_LENGTH;
-        if(s->menu_open||s->store_busy||s->tx_window_open||s->owner||s->ops->tx_state()||!s->ops->can_retune())return L4S_BUSY;
+        if(n!=7||(p[0]!=1&&p[0]!=2))return L4S_BAD_LENGTH;
+        if(editing_busy(s))return L4S_BUSY;
         if(!s->profile_selected||!s->ops->apply_settings)return L4S_NOT_READY;
         L4S_UserConfig c=s->settings;c.wpm=p[1];c.pitch=p[2];c.volume=p[3];c.cw_hang=p[4];c.cw_keyer=p[5];c.cw_spacing=p[6];
         if(!c.cw_hang||!L4S_ValidConfig(&c))return L4S_RANGE;
+        if(p[0]==2)return s->ops->save_profile?s->ops->save_profile(&c):L4S_UNSUPPORTED;
         if(!s->ops->apply_settings(&c))return L4S_BUSY;
         s->settings=c;s->user_modified=true;s->profile_generation++;s->pair_ready=false;return L4S_APPLIED;
     }
@@ -187,10 +196,11 @@ static uint8_t execute(L4S_State *s, uint16_t cmd, const uint8_t *p, size_t n)
         return result;
     }
     case L4S_PROFILE: {
-        if(!n || (p[0]==0 && n!=49) || (p[0]==1 && n!=15) || (p[0]==2 && n!=1)) return L4S_BAD_LENGTH;
-        if(p[0]>2) return L4S_UNSUPPORTED;
+        if(!n)return L4S_BAD_LENGTH;
+        if(p[0]>3) return L4S_UNSUPPORTED;
+        if(n!=(p[0]==0?49:p[0]==2?1:15))return L4S_BAD_LENGTH;
         if(p[0]==2) return L4S_APPLIED;
-        if(s->menu_open || s->store_busy || s->tx_window_open || s->owner || s->ops->tx_state() || !s->ops->can_retune()) return L4S_BUSY;
+        if(editing_busy(s))return L4S_BUSY;
         if(p[0]==0) {
             for(unsigned i=33;i<49;i++) if(p[i] && (p[i]<' ' || p[i]>'~')) return L4S_RANGE;
             if(!s->ops->profile) return L4S_UNSUPPORTED;
@@ -201,6 +211,7 @@ static uint8_t execute(L4S_State *s, uint16_t cmd, const uint8_t *p, size_t n)
         candidate.rx_base_hz=L4S_Read32(p+1);candidate.tx_base_hz=L4S_Read32(p+5);
         uint16_t step=L4S_Read16(p+9);
         if(!candidate.rx_base_hz || !L4S_ValidConfig(&candidate) || step<10 || step>10000 || step%10) return L4S_RANGE;
+        if(p[0]==3)return s->ops->save_profile?s->ops->save_profile(&candidate):L4S_UNSUPPORTED;
         s->settings=candidate;s->step_hz=step;s->pair_ready=false;
         return L4S_APPLIED;
     }
@@ -231,7 +242,7 @@ static uint8_t execute(L4S_State *s, uint16_t cmd, const uint8_t *p, size_t n)
         if ((n != 13 && n != 17) || p[8] > 1) return L4S_BAD_LENGTH;
         if (n==17 && L4S_Read32(p+13)!=s->profile_generation) return L4S_STALE;
         /* Hold BOTH legs throughout voice TX and the complete CW message, including gaps. */
-        if (s->menu_open || s->store_busy || s->tx_window_open || s->owner || s->ops->tx_state() || !s->ops->can_retune()) return L4S_BUSY;
+        if(editing_busy(s))return L4S_BUSY;
         L4S_Pair pair = {L4S_Read32(p), L4S_Read32(p+4), L4S_Read32(p+9), p[8] != 0};
         if (pair.rx_hz > UINT32_MAX - 5 || pair.tx_hz > UINT32_MAX - 5) return L4S_RANGE;
         pair.rx_hz = (pair.rx_hz + 5) / 10 * 10;
@@ -248,7 +259,7 @@ static uint8_t execute(L4S_State *s, uint16_t cmd, const uint8_t *p, size_t n)
     }
     case L4S_MODE: {
         if (n != 3) return L4S_BAD_LENGTH;
-        if (s->store_busy || s->tx_window_open || s->owner || s->ops->tx_state()) return L4S_BUSY;
+        if(tuning_busy(s))return L4S_BUSY;
         if (p[0] > L4S_CW_MODE || (p[1] != L4S_FM && p[1] != L4S_CW_MODE) || p[2] > 2) return L4S_UNSUPPORTED;
         /* L4S CW operation uses USB reception without an automatic BFO shift.
            Leave TX as CW and report the effective RX mode to the phone. */
@@ -261,7 +272,7 @@ static uint8_t execute(L4S_State *s, uint16_t cmd, const uint8_t *p, size_t n)
     }
     case L4S_TONE:
         if (n != 2) return L4S_BAD_LENGTH;
-        if (s->store_busy || s->tx_window_open || s->owner || s->ops->tx_state()) return L4S_BUSY;
+        if(tuning_busy(s))return L4S_BUSY;
         if (!s->ops->tone(L4S_Read16(p))) return L4S_RANGE;
         if (s->tx_mode==L4S_FM) s->settings.tx_tone=L4S_CtcssChoice(L4S_Read16(p));
         return L4S_APPLIED;
@@ -299,6 +310,11 @@ uint8_t L4S_LocalCw(L4S_State *s,const uint8_t *text,uint8_t length,uint32_t now
     else s->error=result;
     return result;
 }
+static void renew_watchdog(L4S_State *s, uint32_t now)
+{
+    uint32_t gap=now-s->last_alive;if(gap>s->max_gap)s->max_gap=gap;
+    s->last_alive=now;
+}
 size_t L4S_Handle(L4S_State *s, const uint8_t *body, size_t length, uint32_t now, uint8_t *out)
 {
     if (length < 12 || length > L4S_MAX_BODY || L4S_Read16(body+2) != length - 4) {s->length_errors++;return 0;}
@@ -327,16 +343,22 @@ size_t L4S_Handle(L4S_State *s, const uint8_t *body, size_t length, uint32_t now
     else {
         const uint16_t hash=L4S_Crc(body,length);
         if (cmd == L4S_STOP) result=execute(s,cmd,body+12,length-12);
-        else if (s->have_seq && seq == s->last_seq && cmd == s->last_cmd && hash == s->last_hash)
+        else if (s->have_seq && seq == s->last_seq && cmd == s->last_cmd && hash == s->last_hash) {
             result=s->last_result;
+            /* One lost-reply retry is liveness, not a new TX operation.
+               Further replays cannot keep a stalled host keyed indefinitely. */
+            if (!s->retry_seen && result<=L4S_ACCEPTED) {
+                renew_watchdog(s,now);s->retry_seen=true;
+            }
+        }
         else if (s->have_seq && (int16_t)(seq-s->last_seq) <= 0) result=L4S_STALE;
         else {
+            s->retry_seen=false;
             result=execute(s,cmd,body+12,length-12);
             if (result<=L4S_ACCEPTED && (cmd==L4S_CW || (cmd==L4S_PTT && body[12]==1)) &&
                 !s->tx_window_open) { s->tx_window_open=true; s->tx_started=now; }
             if (result <= L4S_ACCEPTED) {
-                uint32_t gap=now-s->last_alive;if(gap>s->max_gap)s->max_gap=gap;
-                s->last_alive=now;if(cmd==L4S_PASS_INFO)s->pass_updated=now;
+                renew_watchdog(s,now);if(cmd==L4S_PASS_INFO)s->pass_updated=now;
             }
         }
         if (!s->have_seq || (int16_t)(seq-s->last_seq) >= 0) {
@@ -353,6 +375,7 @@ size_t L4S_Handle(L4S_State *s, const uint8_t *body, size_t length, uint32_t now
         uint32_t features=L4S_CAP_PAIR|L4S_CAP_PTT|L4S_CAP_CW|L4S_CAP_TONE|L4S_CAP_CONTEXT|L4S_CAP_SETTINGS|L4S_CAP_PROFILES|L4S_CAP_STORE;
         features|=L4S_CAP_DIAGNOSTICS|L4S_CAP_PASS_INFO|L4S_CAP_REFERENCE_REVISION;
         if(s->ops->apply_settings)features|=L4S_CAP_CW_OPTIONS;
+        if(s->ops->save_profile && s->ops->store_reply)features|=L4S_CAP_CW_PERSIST|L4S_CAP_BASE_PERSIST;
         if(s->ops->macros)features|=L4S_CAP_MACROS|L4S_CAP_FOUR_MACROS;
         if(s->ops->ephemeris)features|=L4S_CAP_EPHEMERIS;
         L4S_Write32(p+5,features);
@@ -378,6 +401,11 @@ size_t L4S_Handle(L4S_State *s, const uint8_t *body, size_t length, uint32_t now
         uint32_t counters[]={s->requests,s->rejected,s->aborts,s->usb_losses,s->reply_drops,s->max_gap,s->crc_errors,s->length_errors};
         for(unsigned i=0;i<8;i++)L4S_Write32(p+offset+i*4,counters[i]);
         data_size=offset+32;
+    } else if(result<=L4S_ACCEPTED && length>12 && ((cmd==L4S_CW_OPTIONS && body[12]==2) ||
+               (cmd==L4S_PROFILE && body[12]==3)) &&
+              s->ops->store_reply) {
+        const uint8_t status=0;
+        data_size=s->ops->store_reply(&status,out+12);
     } else if(cmd==L4S_CW_OPTIONS && result==L4S_APPLIED) {
         uint8_t *p=out+12;p[0]=1;p[1]=s->settings.wpm;p[2]=s->settings.pitch;p[3]=s->settings.volume;
         p[4]=s->settings.cw_hang?s->settings.cw_hang:30;p[5]=s->settings.cw_hang?s->settings.cw_keyer:1;

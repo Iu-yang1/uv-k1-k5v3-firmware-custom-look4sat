@@ -30,7 +30,7 @@ enum { L4S_TX_OFF, L4S_TX_VOICE, L4S_TX_CW, L4S_TX_LOCAL };
 enum { L4S_CW_IDLE, L4S_CW_QUEUED, L4S_CW_SENDING, L4S_CW_DONE, L4S_CW_CANCELLED, L4S_CW_FAILED };
 enum { L4S_CAP_PAIR = 1u, L4S_CAP_PTT = 2u, L4S_CAP_CW = 4u, L4S_CAP_TONE = 8u,
        L4S_CAP_LIVE_FM = 16u, L4S_CAP_LIVE_CW = 32u, L4S_CAP_CONTEXT = 64u, L4S_CAP_SETTINGS = 128u, L4S_CAP_PROFILES = 256u, L4S_CAP_STORE = 512u,
-       L4S_CAP_CW_OPTIONS=1024u,L4S_CAP_MACROS=2048u,L4S_CAP_DIAGNOSTICS=4096u,L4S_CAP_PASS_INFO=8192u,L4S_CAP_FOUR_MACROS=16384u,L4S_CAP_EPHEMERIS=65536u,L4S_CAP_REFERENCE_REVISION=131072u };
+       L4S_CAP_CW_OPTIONS=1024u,L4S_CAP_MACROS=2048u,L4S_CAP_DIAGNOSTICS=4096u,L4S_CAP_PASS_INFO=8192u,L4S_CAP_FOUR_MACROS=16384u,L4S_CAP_EPHEMERIS=65536u,L4S_CAP_REFERENCE_REVISION=131072u,L4S_CAP_CW_PERSIST=262144u,L4S_CAP_BASE_PERSIST=524288u };
 
 typedef struct {
     uint32_t rx_hz, tx_hz, revision;
@@ -60,6 +60,8 @@ typedef struct {
     size_t (*macros_reply)(const uint8_t *,size_t,uint8_t *);
     uint8_t (*ephemeris)(const uint8_t *,size_t);
     size_t (*ephemeris_reply)(uint8_t *);
+    /* CW_OPTIONS op 2: commit first, adopt after verification; reply is store status. */
+    uint8_t (*save_profile)(const L4S_UserConfig *);
 } L4S_Ops;
 
 typedef struct {
@@ -68,7 +70,7 @@ typedef struct {
     uint32_t session, retired_session, last_alive, tx_started;
     uint16_t last_seq, last_cmd, last_hash;
     uint8_t last_result, rx_mode, tx_mode, narrow, owner, cw_state, cw_length, error;
-    bool have_seq, pair_ready, mode_ready, tx_window_open;
+    bool have_seq, retry_seen, pair_ready, mode_ready, tx_window_open;
     char satellite_name[17];
     uint16_t azimuth_tenths;
     int16_t elevation_tenths;

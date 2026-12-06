@@ -18,6 +18,7 @@ extern const FW_CodeImage l4s_ephemeris_image,l4s_ephemeris_tracking_image;
 #include "app/cwkeyer.h"
 #include "app/cwguard.h"
 #include "app/cwmacro.h"
+#include "app/menu.h"
 #include "app/cpo.h"
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
 #include "apps/app_overlay.h"
@@ -123,7 +124,7 @@ static bool enter(void)
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     if (APP_OverlayRunning()) return false;
 #endif
-    if (transaction_busy() || PY25Q16_ProfileBusy() || tx_state() || gCW_Recording ||
+    if (transaction_busy() || PY25Q16_ProfileBusy() || tx_state() ||
         (gScreenToDisplay != DISPLAY_MAIN && gScreenToDisplay != DISPLAY_L4S) ||
         SCANNER_IsScanning() || gCssBackgroundScan || gRequestSaveSettings || gRequestSaveVFO ||
         (gEeprom.CW_KEY_INPUT & CW_KEY_FLAG_USB_PORT) || GPIO_IsPttPressed() || release_latch ||
@@ -393,6 +394,19 @@ static size_t store_reply(const uint8_t *p,uint8_t *out) {
     if(!state.saved_settings_valid || !L4S_ConfigEqual(&state.settings,&state.saved_settings))out[4]|=8;
     return n;
 }
+static uint8_t save_profile(const L4S_UserConfig *c) {
+    if(!state.profile_selected)return L4S_NOT_READY;
+    if(eph_busy(&eph) || GPIO_IsPttPressed() || transaction_busy())return L4S_BUSY;
+    uint32_t transaction=store.transaction+1;
+    if(!transaction)transaction=1;
+    const uint8_t result=L4S_StoreUpsert(&store,state.context_key,state.satellite_name,c,transaction);
+    if(result<=L4S_ACCEPTED){
+        pending_config=*c;local_save_pending=true;completion_handled=false;
+        state.pair_ready=false;state.store_busy=true;
+        if(result==L4S_APPLIED)store.phase=L4S_STORE_DONE;
+    }
+    return result;
+}
 static uint8_t macro_command(const uint8_t *p,size_t n) {
     bool allowed=!eph_busy(&eph)&&!L4S_StoreBusy(&store)&&!state.tx_window_open&&!state.owner&&!tx_state()&&!menu.open&&can_retune();
     uint8_t result=L4S_MacrosCommand(&macros,p,n,state.session,allowed);
@@ -464,7 +478,7 @@ static void start_ephemeris(void)
 }
 static const L4S_Ops ops={enter,leave,validate_pair,apply_pair,set_mode,tone,ptt_on,stop_tx,
                          cw_start,tx_state,cw_active,cw_failed,cw_progress,can_retune,select_profile,store_command,store_reply,
-                         apply_user_config,macro_command,macro_reply,ephemeris_command,ephemeris_reply};
+                         apply_user_config,macro_command,macro_reply,ephemeris_command,ephemeris_reply,save_profile};
 
 void L4S_ControlTick(void)
 {
@@ -481,7 +495,7 @@ void L4S_ControlTick(void)
     if (requested_page) {
         const uint8_t page = requested_page;
         requested_page = 0;
-        if (!L4S_Active() && !tx_state() && !gCW_PlaybackActive && !gCW_Recording) {
+        if (!L4S_Active() && !tx_state() && !gCW_PlaybackActive && !MENU_IsEditingCwMessage()) {
             if (page == 1) GUI_SelectNextDisplay(DISPLAY_L4S);
             else if (page == 2) CPO_Enter();
         }
@@ -597,20 +611,8 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
                     }
                     else if ((menu.arm_next && ((menu.draft.mode!=0 && menu.draft.mode!=3) || !menu.draft.arm_tone))) menu.error=3;
                     else {
-                        uint8_t result=state.profile_selected ? L4S_StoreUpsert(&store,state.context_key,state.satellite_name,
-                            &menu.draft,store.transaction+1 ? store.transaction+1 : 1) : L4S_NOT_READY;
-                        if(result==L4S_ACCEPTED){pending_config=menu.draft;local_save_pending=true;completion_handled=false;state.pair_ready=false;state.store_busy=true;}
-                        if (!result) {
-                            apply_user_config(&menu.draft);
-                            profile=state.settings=menu.draft;
-                            state.saved_settings=profile;memcpy(state.saved_key,state.context_key,16);
-                            state.saved_settings_valid=true;state.user_modified=true;
-                            state.rx_mode=gRxVfo->Modulation;
-                            state.tx_mode=gTxVfo->Modulation;
-                            state.mode_ready=true;state.arm_next=menu.arm_next;
-                            state.pair_ready=false;state.profile_generation++;
-                            menu.open=false;
-                        } else if(result!=L4S_ACCEPTED)menu.error=result;
+                        uint8_t result=save_profile(&menu.draft);
+                        if(result>L4S_ACCEPTED)menu.error=result;
                     }
                 }
                 if(live_edit && memcmp(&menu.draft.rx_base_hz,&state.settings.rx_base_hz,4*sizeof(uint32_t))) {
@@ -653,7 +655,7 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
 
 bool L4S_RequestPage(uint8_t page)
 {
-    if (page > 1 || L4S_Active() || tx_state() || gCW_PlaybackActive || gCW_Recording ||
+    if (page > 1 || L4S_Active() || tx_state() || gCW_PlaybackActive || MENU_IsEditingCwMessage() ||
         L4S_StoreBusy(&store) || L4S_MacrosBusy(&macros)) return false;
     requested_page = page + 1;
     return true;

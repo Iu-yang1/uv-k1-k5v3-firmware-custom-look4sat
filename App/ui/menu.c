@@ -466,7 +466,7 @@ const char* gSubMenu_CW_KEY_INPUT[] =
 
 const char* gSubMenu_CW_MSG[] =
 {
-	"Record\nnew?",
+	"Edit\ntext",
 	"Play",
 	"Repeat"
 };
@@ -761,7 +761,7 @@ int32_t gSubMenuSelection;
 
 // edit box
 char    edit_original[17]; // a copy of the text before editing so that we can easily test for changes/difference
-char    edit[17];
+char    edit[MENU_EDIT_CAPACITY + 1];
 int     edit_index;
 bool    edit_is_uppercase = false;
 
@@ -1602,38 +1602,21 @@ void UI_DisplayMenu(void)
 		case MENU_CW_MSG3:
 		case MENU_CW_MSG4:
 			{
-				// Check if we're in recording mode
-				if (gIsInSubMenu && edit_index >= 0 && gCW_Recording) {
-
-					// Recording mode - show accumulated characters
-					char display[10];
-					const uint8_t display_len = CW_GetTxDisplayTail(display, sizeof(display));
-
-					// Display the recording text on line 2
-					UI_PrintStringCW(display, menu_item_x1, 0, 2);
-
-					// Show cursor under next position
-					char cursor[2] = "^";
-					UI_PrintString(cursor, menu_item_x1 + (display_len * 8), 0, 4, 8);
-
-					// Show recording count on line 5 (not 6 which gets cut off)
-					if (gCW_RecordLength >= CW_MACRO_MAX_LEN) {
-						snprintf(String, sizeof(String), "FULL! %u", gCW_RecordLength);
-					} else {
-						snprintf(String, sizeof(String), "REC %u/%u", gCW_RecordLength, CW_MACRO_MAX_LEN);
-					}
-					UI_PrintString(String, menu_item_x1, menu_item_x2, 5, 8);
-
+				if (gIsInSubMenu && edit_index >= 0) {
+                    const MenuLayoutContext c={.ops=&menu_layout_ops,.mode=ML_CW_EDIT,
+                        .x1=menu_item_x1,.x2=menu_item_x2,.input.cw_edit={edit,edit_index,MENU_EDIT_CAPACITY}};
+                    UI_MENU_RunLayout(&c);
 					already_printed = true;
 				} else if (gSubMenuSelection == 0) {
 					uint8_t macroIdx = UI_MENU_GetCurrentMenuId() - MENU_CW_MSG1;
-					uint8_t len = CW_GetMacroLength(macroIdx);
+                    char text[MENU_EDIT_CAPACITY+1];
+					uint8_t len = CW_LoadMacro(macroIdx,text,sizeof(text));
 					if (len == 0) {
 						memcpy(String, "empty", sizeof("empty"));
 					} else {
-						// "<first 9 chars>\n<n> chars", laid out by the shared value printer below
-						CW_FormatMacroDisplay(macroIdx, String, 9);
-						cw_text_first_line = true;
+                        const MenuLayoutContext c={.ops=&menu_layout_ops,.mode=ML_CW_PREVIEW,
+                            .x1=menu_item_x1,.x2=menu_item_x2,.input.cw_edit={text,len,strlen(text)}};
+                        UI_MENU_RunLayout(&c);already_printed=true;
 					}
 				} else {
 					// record/play/repeat

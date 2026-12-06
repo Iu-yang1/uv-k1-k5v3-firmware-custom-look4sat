@@ -513,8 +513,6 @@ static inline bool SerialConfigInProgress() { return gSerialConfigCountDown_500m
 	extern volatile uint16_t      gCW_TxDisplayHoldoff_10ms;
 
 	// CW macro/keyer state used by app loop
-	extern bool                  gCW_Recording;
-	extern bool                  gCW_RecordNewChar;
 	extern bool                  gCW_PlaybackActive;
 	extern bool                  gCW_PlaybackRepeat;
 	extern uint8_t               gCW_PlaybackMacroIndex;

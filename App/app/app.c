@@ -2237,8 +2237,8 @@ void APP_TimeSlice500ms(void)
 
     if (gMenuCountdown > 0) {
 #ifdef ENABLE_CW_MODULATOR
-		// Don't timeout if recording CW macro
-		if (gCW_Recording) {
+		// Keep the message editor open while its draft is being entered.
+		if (MENU_IsEditingCwMessage()) {
 			gMenuCountdown = menu_timeout_500ms;  // Keep resetting the timer
 			gBacklightCountdown_500ms = 2; // keep backlight on
 		} else

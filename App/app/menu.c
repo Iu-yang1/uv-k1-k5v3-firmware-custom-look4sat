@@ -48,13 +48,11 @@
 #endif
 #include "font.h"
 #include "frequencies.h"
-#ifdef ENABLE_FEAT_F4HWN_MULTIBOOT_HOT_CFG
-    #include "functions.h"
-#endif
 #include "helper/battery.h"
 #include "misc.h"
 #include "radio.h"
 #include "settings.h"
+#include "functions.h"
 #include "../driver/st7565.h"
 #if defined(ENABLE_OVERLAY)
     #include "sram-overlay.h"
@@ -1096,22 +1094,7 @@ void MENU_AcceptSetting(void)
 		case MENU_CW_MSG3:
 		case MENU_CW_MSG4:
 			uint8_t macroIdx = UI_MENU_GetCurrentMenuId() - MENU_CW_MSG1;
-			// If gSubMenuSelection == 1, user selected "record new"
-			if (gSubMenuSelection == 1) {
-				// Check if we're in CW mode
-				if (gTxVfo->Modulation != MODULATION_CW) {
-					// Not in CW mode - can't use keyer for recording
-					gCwNoKeyerError = true;
-					gRequestDisplayScreen = DISPLAY_MENU;
-					return;  // Don't enter recording mode
-				}
-				// Enter recording mode
-				gCwNoKeyerError = false;
-				CW_StartRecording(macroIdx);
-				edit_index = 0;  // Use edit_index >= 0 to signal we're in recording mode
-			}
-			// If gSubMenuSelection == 2, user selected "play", 3 is "repeat"
-			else if (gSubMenuSelection == 2 || gSubMenuSelection == 3) {
+			if (gSubMenuSelection == 2 || gSubMenuSelection == 3) {
 				// Check if we're in CW mode (playback requires CW mode active)
 				if (gTxVfo->Modulation != MODULATION_CW) {
 					gCwNoKeyerError = true;
@@ -1546,12 +1529,36 @@ static const char* const char_map[10] = {
     "wxyz9"                         // KEY_9
 };
 
-static bool MENU_IsEditingName() {
+static bool MENU_IsCwMessage(void) {
+#ifdef ENABLE_CW_MODULATOR
+    const int menu=UI_MENU_GetCurrentMenuId();
+    return menu>=MENU_CW_MSG1 && menu<=MENU_CW_MSG4;
+#else
+    return false;
+#endif
+}
+
+static unsigned MENU_TextLimit(void) {
+    return MENU_IsCwMessage() ? MENU_EDIT_CAPACITY : 10;
+}
+
+static bool MENU_IsEditingText() {
     return !gCssBackgroundScan
-        && UI_MENU_GetCurrentMenuId() == MENU_MEM_NAME
+        && (UI_MENU_GetCurrentMenuId() == MENU_MEM_NAME || MENU_IsCwMessage())
         && gIsInSubMenu
         && edit_index >= 0;
 }
+
+#ifdef ENABLE_CW_MODULATOR
+static bool MENU_CwMessageBusy(void) {
+    return gCW_PlaybackActive || gCW_State!=CW_INACTIVE || GPIO_IsPttPressed() ||
+        gCurrentFunction==FUNCTION_TRANSMIT;
+}
+
+bool MENU_IsEditingCwMessage(void) {
+    return gScreenToDisplay==DISPLAY_MENU && MENU_IsCwMessage() && gIsInSubMenu && edit_index>=0;
+}
+#endif
 
 static void MENU_Key_0_to_9(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 {
@@ -1585,9 +1592,9 @@ static void MENU_Key_0_to_9(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
         return;
     }
 
-    if (UI_MENU_GetCurrentMenuId() == MENU_MEM_NAME && edit_index >= 0)
+    if (MENU_IsEditingText())
     {   // currently editing the channel name
-        if (edit_index >= 10)
+        if ((unsigned)edit_index >= MENU_TextLimit())
             return;
 
         uint8_t key_idx = Key - KEY_0;
@@ -1615,11 +1622,17 @@ static void MENU_Key_0_to_9(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             }
         }
 
-        char c = char_map[key_idx][edit_char_index];
-        if (edit_is_uppercase && c >= 'a' && c <= 'z')
-        {
-            c -= 32;
-        }
+        char c;
+        do {
+            c = char_map[key_idx][edit_char_index];
+            if ((edit_is_uppercase || MENU_IsCwMessage()) && c >= 'a' && c <= 'z') c -= 32;
+#ifdef ENABLE_CW_MODULATOR
+            if (!MENU_IsCwMessage() || c==' ' || CW_ValidateChar(c)) break;
+            if (!char_map[key_idx][++edit_char_index]) edit_char_index=0;
+#else
+            break;
+#endif
+        } while (MENU_IsCwMessage());
         edit[edit_index] = c;
 
         gRequestDisplayScreen = DISPLAY_MENU;
@@ -1833,7 +1846,7 @@ static void MENU_Key_EXIT(bool bKeyPressed, bool bKeyHeld)
         return;
     }
 
-    if (MENU_IsEditingName())
+    if (MENU_IsEditingText())
     {
         if (!bKeyPressed)
         {
@@ -1888,21 +1901,6 @@ Skip:
         return;
 
     gBeepToPlay = BEEP_1KHZ_60MS_OPTIONAL;
-
-#ifdef ENABLE_CW_MODULATOR
-	// Handle exiting CW macro recording mode (discard without saving)
-	if (gCW_Recording) {
-		gFlagReconfigureVfos = true;
-		gCW_Recording = false;
-		gCW_RecordNewChar = false;
-		edit_index = -1;
-		gIsInSubMenu = false;
-		gSubMenuSelection = 0;
-		gFlagRefreshSetting = true;
-		gRequestDisplayScreen = DISPLAY_MENU;
-		return;
-	}
-#endif
 
     if (!gCssBackgroundScan)
     {
@@ -1998,7 +1996,7 @@ static void MENU_Key_MENU(const bool bKeyPressed, const bool bKeyHeld)
         return;
     }
 
-    if (!bKeyPressed || (bKeyHeld && (!MENU_IsEditingName() || gAskForConfirmation)))
+    if (!bKeyPressed || (bKeyHeld && (!MENU_IsEditingText() || gAskForConfirmation)))
         return;
 
     gBeepToPlay           = BEEP_1KHZ_60MS_OPTIONAL;
@@ -2020,14 +2018,18 @@ static void MENU_Key_MENU(const bool bKeyPressed, const bool bKeyHeld)
 #endif
 
 #ifdef ENABLE_CW_MODULATOR
-	// Handle completing CW macro recording
-	if (gCW_Recording) {
-		CW_StopRecording();
-		edit_index = -1;
-		gIsInSubMenu = false;
-		gSubMenuSelection = 0;  // Show the saved macro for record
-		return;
-	}
+    if (MENU_IsEditingCwMessage()) {
+        if(MENU_CwMessageBusy()){gBeepToPlay=BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;return;}
+        edit_last_key=255;
+        if (!bKeyHeld && ++edit_index < MENU_EDIT_CAPACITY) return;
+        if (CW_SaveMacroText(UI_MENU_GetCurrentMenuId()-MENU_CW_MSG1,edit)) {
+            edit_index=-1;gIsInSubMenu=false;gSubMenuSelection=0;
+        } else {
+            edit_index=MENU_EDIT_CAPACITY-1;
+            gBeepToPlay=BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+        }
+        return;
+    }
 #endif
 
     if (!gIsInSubMenu)
@@ -2214,23 +2216,16 @@ static void MENU_Key_MENU(const bool bKeyPressed, const bool bKeyHeld)
         else
         {
 #ifdef ENABLE_CW_MODULATOR
-			// Special handling: if we're about to start CW macro recording, stay in submenu
 			if ((UI_MENU_GetCurrentMenuId() >= MENU_CW_MSG1 && UI_MENU_GetCurrentMenuId() <= MENU_CW_MSG4)
 			    && gSubMenuSelection == 1)
 			{
-				// User is confirming "record new?" - check if we're in CW mode
-				if (gTxVfo->Modulation != MODULATION_CW) {
-					// Not in CW mode - can't use keyer for recording
-					gCwNoKeyerError = true;
-					gFlagAcceptSetting = false;  // Don't accept the setting
-					gIsInSubMenu = false;  // Exit submenu to show error
-					gRequestDisplayScreen = DISPLAY_MENU;
-					return;
-				}
-				// We're in CW mode - will start recording via MENU_AcceptSetting
-				// Stay in submenu for recording mode (don't set gIsInSubMenu = false)
-				gFlagAcceptSetting = true;
-				// Don't change gIsInSubMenu - keep it true for recording display
+                if(MENU_CwMessageBusy()){
+                    gBeepToPlay=BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;return;
+                }
+                CW_LoadMacro(UI_MENU_GetCurrentMenuId()-MENU_CW_MSG1,edit,sizeof(edit));
+                memset(edit+strlen(edit),' ',MENU_EDIT_CAPACITY-strlen(edit));
+                edit[MENU_EDIT_CAPACITY]=0;
+                edit_index=0;edit_last_key=255;
 				return;
 			}
 #endif
@@ -2258,12 +2253,12 @@ static void MENU_Key_STAR(const bool bKeyPressed, const bool bKeyHeld)
 
     gBeepToPlay = BEEP_1KHZ_60MS_OPTIONAL;
 
-    if (UI_MENU_GetCurrentMenuId() == MENU_MEM_NAME && edit_index >= 0)
+    if (MENU_IsEditingText())
     {   // currently editing the channel name
 
-        if (edit_index < 10)
+        if ((unsigned)edit_index < MENU_TextLimit())
         {
-            edit[edit_index] = !bKeyHeld ? '-' : '*';
+            edit[edit_index] = !bKeyHeld ? '-' : MENU_IsCwMessage() ? '?' : '*';
             edit_last_key = 255;
 
             gRequestDisplayScreen = DISPLAY_MENU;
@@ -2343,10 +2338,17 @@ static void MENU_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
         Direction = -Direction;
     }
 
-    if (UI_MENU_GetCurrentMenuId() == MENU_MEM_NAME && gIsInSubMenu && edit_index >= 0)
+    if (MENU_IsEditingText())
     {   // change the character
-        if (edit_index < 10 && Direction != 0)
+        if ((unsigned)edit_index < MENU_TextLimit() && Direction != 0)
         {
+#ifdef ENABLE_CW_MODULATOR
+            if(MENU_IsCwMessage()){
+                char c=edit[edit_index];
+                do {c+=Direction;if(c<1)c='Z';if(c>'Z')c=1;} while(c!=' ' && !CW_ValidateChar(c));
+                edit[edit_index]=c;edit_last_key=255;gRequestDisplayScreen=DISPLAY_MENU;return;
+            }
+#endif
             const char   unwanted[] = "$%&!\"':;?^`|{}_";
             char         c          = edit[edit_index] + Direction;
             unsigned int i          = 0;
@@ -2502,14 +2504,14 @@ void MENU_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             MENU_Key_STAR(bKeyPressed, bKeyHeld);
             break;
         case KEY_F:
-            if (UI_MENU_GetCurrentMenuId() == MENU_MEM_NAME && edit_index >= 0)
+            if (MENU_IsEditingText())
             {   // currently editing the channel name
                 if (!bKeyPressed)
                     break;
 
                 gBeepToPlay = BEEP_1KHZ_60MS_OPTIONAL;
 
-                if (edit_index < 10)
+                if ((unsigned)edit_index < MENU_TextLimit() && !MENU_IsCwMessage())
                 {
                     if (bKeyHeld)
                         edit[edit_index] = '#';
@@ -2525,6 +2527,9 @@ void MENU_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             GENERIC_Key_F(bKeyPressed, bKeyHeld);
             break;
         case KEY_PTT:
+#ifdef ENABLE_CW_MODULATOR
+            if(MENU_IsEditingCwMessage())break;
+#endif
             GENERIC_Key_PTT(bKeyPressed);
             break;
         default:

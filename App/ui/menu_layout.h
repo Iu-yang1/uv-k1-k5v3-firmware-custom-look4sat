@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-enum { ML_SCAN_EDIT, ML_SCAN_SUMMARY, ML_VALUE_TEXT };
+enum { ML_SCAN_EDIT, ML_SCAN_SUMMARY, ML_VALUE_TEXT, ML_CW_EDIT, ML_CW_PREVIEW };
 typedef struct {
     void (*small)(const char *,uint8_t,uint8_t,uint8_t);
     void (*bold)(const char *,uint8_t,uint8_t,uint8_t);
@@ -26,6 +26,10 @@ typedef struct {
             char *text;
             bool cw_first;
         } value;
+        struct {
+            const char *text;
+            uint8_t cursor,capacity;
+        } cw_edit;
     } input;
     uint8_t mode,x1,x2;
 } MenuLayoutContext;

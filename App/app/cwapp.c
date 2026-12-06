@@ -106,6 +106,7 @@ void CW_EndTxNow(void)
 // ---------------------------------------------------------------------------
 void CW_AppUpdate(void)
 {
+    if (MENU_IsEditingCwMessage()) return;
 #ifdef ENABLE_L4S_CONTROL
     /* Session PTT is debounced/owned by L4S; never let the handkey path rekey independently. */
     if (L4S_Active() && !gCW_PlaybackActive) {
@@ -175,8 +176,8 @@ void CW_AppUpdate(void)
 		&& (action == CW_ACTION_CARRIER_ON || action == CW_ACTION_CARRIER_HOLD_ON);
 
 	// ---- local-only sidetone path (no RF) ----
-	// Used when recording a macro, reading ADC, breakin disabled, code practice, or an error-beep dit
-	if (gCW_Recording || !gEeprom.CW_BREAKIN_ENABLE || cue
+	// Used with break-in disabled, code practice, or an error-beep dit.
+	if (!gEeprom.CW_BREAKIN_ENABLE || cue
 #ifdef ENABLE_CODE_PRACTICE
 		|| gCW_CpoActive
 #endif
@@ -330,12 +331,6 @@ void CW_AppUpdate(void)
 // Perform CW-derived 10ms timeslice work previously located in app.c
 void CW_TimeSlice10ms(void)
 {
-	// Handle CW macro recording updates
-	if (gCW_Recording && gCW_RecordNewChar) {
-		gCW_RecordNewChar = false;
-		gUpdateDisplay = true;
-	}
-
 	// Update playback indicator
 	CW_PlaybackIndicatorDeadline();
 

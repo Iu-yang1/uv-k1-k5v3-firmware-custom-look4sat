@@ -24,6 +24,7 @@
 #include "app/cwkeyer.h"
 #include "app/cwhardware.h"
 #include "app/cwmacro.h"
+#include "app/menu.h"
 #include "audio.h"
 #include "settings.h"
 #include "misc.h"
@@ -364,12 +365,20 @@ static void CW_BeginPlayback(bool repeat, uint8_t eff_wpm)
 
 void CW_StartMacroPlayback(uint8_t macroIndex, bool repeat)
 {
-    // Do nothing if recording or playback already in progress
-    if (gCW_Recording || gCW_PlaybackActive) return;
+    if (gTxVfo->Modulation != MODULATION_CW || gCurrentVfo->Modulation != MODULATION_CW ||
+        macroIndex >= CW_MACRO_COUNT) {
+        CW_StopPlayback();
+        return;
+    }
+    // Editing must never key RF or replace the current message.
+    if (gCW_PlaybackActive || MENU_IsEditingCwMessage()) return;
 
     // Load the macro into a local buffer (decoded with spaces)
     memset(s_playback_buf, 0, sizeof(s_playback_buf));
-    CW_LoadMacro(macroIndex, s_playback_buf, sizeof(s_playback_buf));
+    if (!CW_LoadMacro(macroIndex, s_playback_buf, sizeof(s_playback_buf))) {
+        CW_StopPlayback();
+        return;
+    }
     gCW_PlaybackMacroIndex = macroIndex;
     s_play_long_dah = false;
     CW_ClearTxDisplay();
@@ -387,9 +396,10 @@ void CW_StartMacroPlayback(uint8_t macroIndex, bool repeat)
 // Proper roger: R with the dah held for CWrgr dits (default 9), di-daaaaaaaaah-dit
 void CW_StartProperRoger(void)
 {
-    if (gCW_Recording || gCW_PlaybackActive) return;
+    if (MENU_IsEditingCwMessage() || gCW_PlaybackActive) return;
 
-    strcpy(s_playback_buf, "R");
+    s_playback_buf[0]='R';
+    s_playback_buf[1]=0;
     s_play_long_dah = true;
     CW_BeginPlayback(false, 0);
 
@@ -408,7 +418,7 @@ bool CW_PlaybackIsProperRoger(void)
 
 void CW_StartTextPlayback(const char *text, bool show, uint8_t eff_wpm)
 {
-    if (gCW_Recording || gCW_PlaybackActive) return;
+    if (MENU_IsEditingCwMessage() || gCW_PlaybackActive) return;
 
     strncpy(s_playback_buf, text, sizeof(s_playback_buf) - 1);
     s_playback_buf[sizeof(s_playback_buf) - 1] = '\0';
@@ -425,7 +435,7 @@ void CW_ErrorBeep(void)
     // Only CW runs the sidetone path, and the dit must not cut into keying, other
     // playback, a repeating macro's pause (starting playback cancels the repeat) or
     // a recording. Those get the double beep, which is silent in CW.
-    if (gCurrentVfo->Modulation != MODULATION_CW || gCW_Recording || gCW_PlaybackActive
+    if (gCurrentVfo->Modulation != MODULATION_CW || MENU_IsEditingCwMessage() || gCW_PlaybackActive
         || gCW_PlaybackRepeat || !CW_KeyerIsIdle()) {
         gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
         return;
@@ -458,7 +468,7 @@ void CW_PlaybackExtendElement(uint32_t setup_ms)
 #ifdef ENABLE_L4S_CONTROL
 bool CW_StartRemoteTextPlayback(const uint8_t *text, uint8_t length)
 {
-    if (!length || length >= sizeof(s_playback_buf) || gCW_Recording || gCW_PlaybackActive) return false;
+    if (!length || length >= sizeof(s_playback_buf) || MENU_IsEditingCwMessage() || gCW_PlaybackActive) return false;
     bool have_char=false;
     for (unsigned i=0;i<length;i++) {
         uint8_t pattern, count;

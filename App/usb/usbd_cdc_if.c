@@ -160,13 +160,14 @@ void usbd_cdc_acm_bulk_in(uint8_t ep, uint32_t nbytes)
 {
     if ((nbytes % CDC_MAX_MPS) == 0 && nbytes) {
         /* send zlp */
-        usbd_ep_start_write(CDC_IN_EP, NULL, 0);
-    } else {
-        ep_tx_busy_flag = false;
-#ifdef ENABLE_L4S_CONTROL
-        L4S_ReplyComplete(&l4s_reply);
-#endif
+        if (usbd_ep_start_write(CDC_IN_EP, NULL, 0) == 0) return;
     }
+    /* A failed ZLP submission owns no transfer. Leave the endpoint available
+       for a same-sequence retry rather than latching it busy until DTR drops. */
+    ep_tx_busy_flag = false;
+#ifdef ENABLE_L4S_CONTROL
+    L4S_ReplyComplete(&l4s_reply);
+#endif
 }
 
 /*!< endpoint call back */

@@ -308,7 +308,12 @@ extern uint8_t           gMenuIndices[];
 extern int32_t           gSubMenuSelection;
                          
 extern char              edit_original[17];
-extern char              edit[17];
+#ifdef ENABLE_CW_MODULATOR
+#define MENU_EDIT_CAPACITY 92
+#else
+#define MENU_EDIT_CAPACITY 16
+#endif
+extern char              edit[MENU_EDIT_CAPACITY + 1];
 extern int               edit_index;
 extern bool              edit_is_uppercase;
 

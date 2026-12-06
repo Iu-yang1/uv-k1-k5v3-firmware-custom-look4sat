@@ -129,13 +129,6 @@ static uint8_t s_encoder_length = 0;   // Number of elements in pattern
 static bool s_encoder_space_pending = false;  // Word space before next char
 static bool s_encoder_overflow = false;  // More than 9 elements sent (invalid char)
 
-// Recording state
-bool gCW_Recording = false;
-uint8_t gCW_RecordMacroIndex = 0;
-uint8_t gCW_RecordBuffer[CW_MACRO_MAX_LEN];
-uint8_t gCW_RecordLength = 0;
-bool gCW_RecordNewChar = false;
-
 // Playback state (shared with cwkeyer.c)
 bool gCW_PlaybackActive = false;
 bool gCW_PlaybackRepeat = false;
@@ -177,13 +170,13 @@ uint8_t compute_macro_checksum(const uint8_t *block, uint8_t length)
 	return sum;
 }
 
-uint8_t CW_GetMacroLength(uint8_t macroIndex)
+static uint8_t ReadMacro(uint8_t macroIndex, uint8_t block[CW_MACRO_BLOCK_SIZE])
 {
 	if (macroIndex >= CW_MACRO_COUNT)
 		return 0;
 
-	uint8_t raw_len;
-	PY25Q16_ReadBuffer(MACRO_ADDRS[macroIndex], &raw_len, 1);
+	PY25Q16_ReadBuffer(MACRO_ADDRS[macroIndex], block, CW_MACRO_BLOCK_SIZE);
+	uint8_t raw_len=block[0];
 
 #if CW_MACRO_DEBUG
 	{
@@ -206,13 +199,20 @@ uint8_t CW_GetMacroLength(uint8_t macroIndex)
 		return 0;
 
 	// Validate checksum (read entire block including checksum byte)
-	uint8_t block[CW_MACRO_BLOCK_SIZE];
-	PY25Q16_ReadBuffer(MACRO_ADDRS[macroIndex], block, CW_MACRO_BLOCK_SIZE);
 	uint8_t checksum = block[CW_MACRO_CHECKSUM_OFFSET];
 	if (checksum != compute_macro_checksum(block, length))
 		return 0;
+	for (unsigned i=1;i<=length;i++)
+		if (!CW_ValidateChar(CW_MACRO_GET_CHAR(block[i])))
+			return 0;
 
 	return length;
+}
+
+uint8_t CW_GetMacroLength(uint8_t macroIndex)
+{
+	uint8_t block[CW_MACRO_BLOCK_SIZE];
+	return ReadMacro(macroIndex,block);
 }
 
 uint8_t CW_LoadMacro(uint8_t macroIndex, char *buffer, uint8_t bufferSize)
@@ -220,15 +220,12 @@ uint8_t CW_LoadMacro(uint8_t macroIndex, char *buffer, uint8_t bufferSize)
 	if (macroIndex >= CW_MACRO_COUNT || buffer == NULL || bufferSize == 0)
 		return 0;
 
-	uint8_t length = CW_GetMacroLength(macroIndex);
+	uint8_t block[CW_MACRO_BLOCK_SIZE];
+	uint8_t length = ReadMacro(macroIndex,block);
 	if (length == 0) {
 		buffer[0] = '\0';
 		return 0;
 	}
-
-	// Read the macro data block (length + payload + checksum)
-	uint8_t block[CW_MACRO_BLOCK_SIZE];
-	PY25Q16_ReadBuffer(MACRO_ADDRS[macroIndex], block, CW_MACRO_BLOCK_SIZE);
 
 #if CW_MACRO_DEBUG
 	{
@@ -323,52 +320,33 @@ void CW_SaveMacro(uint8_t macroIndex, const char *buffer, uint8_t length)
 	PY25Q16_WriteBuffer(MACRO_ADDRS[macroIndex], data, sizeof(data), false);
 }
 
-uint8_t CW_FormatMacroDisplay(uint8_t macroIndex, char *display, uint8_t maxChars)
+static bool MacroMatches(uint8_t index, const uint8_t *encoded, uint8_t length)
 {
-	if (display == NULL || maxChars == 0)
-		return 0;
+	uint8_t block[CW_MACRO_BLOCK_SIZE];
+	uint8_t stored=ReadMacro(index,block);
+	return block[0] == (length ? length | CW_MACRO_SIG : 0xff) &&
+		stored == length &&
+		!memcmp(block + 1, encoded, length);
+}
 
-	// Use CW_GetMacroLength to validate signature + checksum
-	uint8_t length = CW_GetMacroLength(macroIndex);
-	if (length == 0) {
-		strcpy(display, "empty");
-		return 0;
+bool CW_SaveMacroText(uint8_t macroIndex, const char *text)
+{
+	if (macroIndex >= CW_MACRO_COUNT || !text)
+		return false;
+	uint8_t encoded[CW_MACRO_MAX_LEN], length = 0;
+	bool space = false;
+	for (unsigned i = 0; text[i]; i++) {
+		const char ch = text[i];
+		if (ch == ' ') { space = length != 0; continue; }
+		if (!CW_ValidateChar(ch) || length == CW_MACRO_MAX_LEN)
+			return false;
+		encoded[length++] = CW_MACRO_ENCODE(ch, space);
+		space = false;
 	}
-
-	// Read first up to 9 encoded bytes (start after length byte)
-	uint8_t data[10];
-	PY25Q16_ReadBuffer(MACRO_ADDRS[macroIndex] + 1, data, (length < 9) ? (length) : 9);
-
-	// Copy up to 9 display positions (spaces + chars)
-	uint8_t outPos = 0;
-	uint8_t dispCount = 0;
-
-	for (uint8_t i = 0; i < length && i < 9 && dispCount < 9; i++) {
-		// Add space if present
-		if (CW_MACRO_HAS_SPACE(data[i]) && dispCount < 9) {
-			display[outPos++] = ' ';
-			dispCount++;
-		}
-		// Add character if room; a prosign takes a place per letter
-		const char ch = CW_MACRO_GET_CHAR(data[i]);
-		if (CW_IS_PROSIGN(ch)) {
-			const char   *letters = PROSIGN_LETTERS[ch - CW_PROSIGN_SK];
-			const uint8_t n       = (uint8_t)strlen(letters);
-			if (dispCount + n > 9)
-				break;
-			memcpy(display + outPos, letters, n);
-			outPos += n;
-			dispCount += n;
-		} else if (dispCount < 9) {
-			display[outPos++] = ch;
-			dispCount++;
-		}
-	}
-
-	// Add newline and char count
-	outPos += sprintf_(display + outPos, "\n%u chars", length);
-
-	return outPos;
+	if (MacroMatches(macroIndex, encoded, length))
+		return true;
+	CW_SaveMacro(macroIndex, (const char *)encoded, length);
+	return MacroMatches(macroIndex, encoded, length);
 }
 
 // Decode accumulated pattern into a character
@@ -454,7 +432,6 @@ void CW_EncoderProcessElement(CW_ElementType_t element)
 			}
 #endif
 			if (ch != 0 && CW_ValidateChar(ch)) {
-				const bool can_update_display = !gCW_Recording || (gCW_RecordLength < CW_MACRO_MAX_LEN);
 #if CW_ENCODER_DEBUG
 				// Print decoded character for debug
 				char buf[32];
@@ -466,15 +443,7 @@ void CW_EncoderProcessElement(CW_ElementType_t element)
 				UART_Send(buf, strlen(buf));
 #endif
 
-				// Emit to recorder if recording
-				if (gCW_Recording && gCW_RecordLength < CW_MACRO_MAX_LEN) {
-					gCW_RecordBuffer[gCW_RecordLength++] = CW_MACRO_ENCODE(ch, s_encoder_space_pending);
-					gCW_RecordNewChar = true;
-				}
-				// Add to TX display buffer unless recording is already full
-				if (can_update_display) {
-					CW_AddToTxDisplay(ch, s_encoder_space_pending);
-				}
+				CW_AddToTxDisplay(ch, s_encoder_space_pending);
 #ifdef ENABLE_CODE_PRACTICE
 				CPO_Call_OnChar(ch);   // no-op unless the callsign drill is running
 #endif
@@ -506,49 +475,6 @@ void CW_EncoderProcessElement(CW_ElementType_t element)
 		s_encoder_overflow = false;
 		break;
 	}
-}
-
-// Recording functions
-void CW_StartRecording(uint8_t macroIndex)
-{
-	if (macroIndex >= CW_MACRO_COUNT)
-		return;
-
-	gCW_RecordMacroIndex = macroIndex;
-	gCW_RecordLength = 0;
-	gCW_RecordNewChar = false;
-	gCW_Recording = true;
-	CW_ClearTxDisplay();
-
-	// Reset encoder state
-	s_encoder_pattern = 0;
-	s_encoder_length = 0;
-	s_encoder_space_pending = false;
-	s_encoder_overflow = false;
-}
-
-void CW_StopRecording(void)
-{
-	if (!gCW_Recording)
-		return;
-
-#if CW_MACRO_DEBUG
-	char buf[64];
-	sprintf_(buf, "CW_StopRecording: saving %u chars to macro %u\r\n", gCW_RecordLength, gCW_RecordMacroIndex);
-	UART_Send(buf, strlen(buf));
-#endif
-
-	// Save the recorded macro
-	CW_SaveMacro(gCW_RecordMacroIndex, (const char *)gCW_RecordBuffer, gCW_RecordLength);
-
-#if CW_MACRO_DEBUG
-	sprintf_(buf, "CW_StopRecording: save complete\r\n");
-	UART_Send(buf, strlen(buf));
-#endif
-
-	gCW_Recording = false;
-	gCW_RecordNewChar = false;
-	CW_ClearTxDisplay();
 }
 
 // When the buffer is full, drop the oldest character to make room for one more. A

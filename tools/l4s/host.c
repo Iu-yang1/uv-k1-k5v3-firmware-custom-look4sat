@@ -128,13 +128,24 @@ uint8_t Host_MacrosCommand(const uint8_t *,size_t,uint32_t,bool);
 size_t Host_MacrosReply(const uint8_t *,size_t,uint8_t *);
 void Host_MacrosTick(uint32_t,uint32_t);
 static bool apply_settings(const L4S_UserConfig *c){(void)c;return !tx&&!active;}
+static uint8_t save_cw_settings(const L4S_UserConfig *c){
+    L4S_Store *store=(L4S_Store *)L4S_GetStore();
+    uint32_t transaction=store->transaction+1;if(!transaction)transaction=1;
+    uint8_t result=L4S_StoreUpsert(store,state.context_key,state.satellite_name,c,transaction);
+    if(result==L4S_ACCEPTED){state.store_busy=true;state.pair_ready=false;}
+    else if(result==L4S_APPLIED){
+        state.settings=state.saved_settings=*c;state.saved_settings_valid=true;
+        state.user_modified=true;state.profile_generation++;state.pair_ready=false;
+    }
+    return result;
+}
 static uint8_t macro_command(const uint8_t *p,size_t n){
     uint8_t result=Host_MacrosCommand(p,n,state.session,!tx&&!active&&!menu.open&&!state.tx_window_open&&!L4S_StoreBusy(L4S_GetStore()));
     state.store_busy=L4S_StoreBusy(L4S_GetStore())||L4S_MacrosBusy(L4S_GetMacros());if(result==1)state.pair_ready=false;return result;
 }
 static const L4S_Ops ops={enter,leave,validate,apply,mode,tone,ptt,stop,cw,
                          tx_state,cw_active,cw_failed,cw_progress,can_retune,profile,store_command,store_reply,
-                         apply_settings,macro_command,Host_MacrosReply,eph_command_host,eph_reply_host};
+                         apply_settings,macro_command,Host_MacrosReply,eph_command_host,eph_reply_host,save_cw_settings};
 void Host_DisplayFont(uint8_t);
 void Host_StoreEnsure(void);
 EXPORT void Host_Reset(void) { fault_after=fault_count=0;fault_cut=false;Host_DisplayFont(0);Host_StoreEnsure();if(!nor_initialized){memset(nor,255,sizeof(nor));nor_initialized=true;}memset(&eph,0,sizeof(eph));tx=progress=0;active=denied=false;starts=leaves=writes=0;clock_ms=0;key_latch=false;memset(&menu,0,sizeof(menu));L4S_Init(&state,&ops);observed_store_generation=L4S_GetStore()->generation; }
@@ -181,6 +192,7 @@ EXPORT bool Host_SampleRssi(uint32_t now,uint16_t raw,int16_t correction) {
 EXPORT uint8_t Host_LocalCw(const uint8_t *text,uint8_t n,uint32_t now){return L4S_LocalCw(&state,text,n,now);}
 EXPORT void Host_LocalStop(void) { L4S_Abort(&state,L4S_CANCELLED); }
 EXPORT unsigned Host_Starts(void) { return starts; }
+EXPORT uint32_t Host_TxStarted(void) { return state.tx_started; }
 EXPORT unsigned Host_Writes(void) { return writes; }
 EXPORT unsigned Host_Leaves(void) { return leaves; }
 EXPORT uint8_t Host_LocalPtt(uint8_t pressed,uint32_t now) { return L4S_LocalPtt(&state,pressed!=0,now); }

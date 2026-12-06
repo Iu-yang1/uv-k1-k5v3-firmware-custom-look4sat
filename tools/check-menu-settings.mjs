@@ -134,7 +134,24 @@ for (const name of ['Custom','Fusion','Service','Transfer','FieldOps','Labs','Ma
         for (const [id, body] of before[i]) {
             if (migrated.has(id)) continue;
             assert(after[i].has(id), name + ': special case removed ' + id);
-            assert.equal(compact(after[i].get(id)), compact(body), name + ': special behavior changed ' + id);
+            let expected = compact(body);
+            // Native CW recording was intentionally replaced by the text editor.
+            // Continue comparing the entire existing play/repeat path byte for byte.
+            if (i === 1 && /^MENU_CW_MSG[1-4]$/.test(id)) {
+                const recording = compact(`if(gSubMenuSelection == 1) {
+                    if(gTxVfo->Modulation != MODULATION_CW) {
+                        gCwNoKeyerError = true;
+                        gRequestDisplayScreen = DISPLAY_MENU;
+                        return;
+                    }
+                    gCwNoKeyerError = false;
+                    CW_StartRecording(macroIdx);
+                    edit_index = 0;
+                } else `);
+                assert(expected.includes(recording), name + ': original CW recording branch missing');
+                expected = expected.replace(recording, '');
+            }
+            assert.equal(compact(after[i].get(id)), expected, name + ': special behavior changed ' + id);
         }
     }
 }

@@ -28,6 +28,9 @@ jobs:
         done
         ./compile-app.sh All
 
+    - name: Bundle standard L4S and SatBand
+      run: python3 tools/l4s/package_standard_release.py --source-commit "$GITHUB_SHA"
+
     - name: Verify firmware packaging and overlay ABI
       run: |
         cd tools/l4s
@@ -57,3 +60,4 @@ jobs:
         path: |
           build/*/*.bin
           build/Apps/*.app
+          build/L4S-release/*.zip

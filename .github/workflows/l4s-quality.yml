@@ -36,7 +36,7 @@ jobs:
       - name: Run native L4S regression suite
         run: |
           cd tools/l4s
-          python3 -m unittest -v test_alpha8 test_cw_start test_display test_dual_watch_tx test_io test_profiles test_protocol test_receive_audio test_rssi test_store test_store_protocol test_upstream_compat test_ephemeris
+          python3 -m unittest -v test_alpha8 test_cw_start test_display test_dual_watch_tx test_io test_profiles test_protocol test_receive_audio test_rssi test_store test_store_protocol test_upstream_compat test_ephemeris test_satband
 
       - name: Render native font V2 LCD previews
         run: python3 tools/l4s/render_v2.py build/l4s-ui-previews

@@ -95,6 +95,7 @@ class DisplayTest(unittest.TestCase):
         self.send(MODE,b'\3\3\0')
         self.assertIn('CW',self.render()[4]);self.assertIn('USB',self.render()[2])
         self.assertIn('Toff Roff',self.render()[6])
+        self.assertIn('1-4:20WPM',self.render()[6])
 
     def test_native_digit_families_and_10hz_boundaries(self):
         self.send(MODE,b'\0\0\0')

@@ -8,6 +8,8 @@ SECTIONS {
         . = ALIGN(4);
     } > BANK
     .bss (NOLOAD) : { *(.bss .bss.* COMMON) } > BANK
+    /* Transient data must be fully initialized on every invocation. */
+    .scratch (NOLOAD) : { *(.scratch) } > BANK
     ASSERT(SIZEOF(.bss) == 0, "render bank must not have persistent BSS")
     ASSERT(SIZEOF(.bank) <= 0x1000, "render bank exceeds 4 KiB")
     /DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.eh_frame*) *(.comment) *(.note.*) }

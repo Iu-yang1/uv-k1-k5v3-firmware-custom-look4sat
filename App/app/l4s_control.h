@@ -9,6 +9,8 @@
 #include "l4s_store.h"
 #include "l4s_macros.h"
 void L4S_ControlTick(void);
+int L4S_RxCorrection(void);
+bool L4S_GateFm(void);
 bool L4S_Active(void);
 bool L4S_ReceiveMonitor(void);
 bool L4S_RequestPage(uint8_t page);

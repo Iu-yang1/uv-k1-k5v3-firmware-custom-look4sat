@@ -4,6 +4,23 @@ import vm from 'node:vm';
 import test from 'node:test';
 
 const source = readFileSync(process.argv[2] ?? 'upstream-site/uvstudio/js/flash.js', 'utf8');
+const policyStart = source.indexOf('function applyNavigationCapabilities(');
+const policyEnd = source.indexOf('async function detectNavigationCapabilities(', policyStart);
+for (const [apps, externalFlash] of [[true, false], [true, true], [false, false], [false, true]]) {
+  test(`independent app/raw-flash capability ${apps}/${externalFlash}`, () => {
+    const context = {
+      navigationCapabilities: null, connectedFirmwareName: 'v2.0.3-l4s',
+      firmwareUsesServiceNavigation: () => false,
+      appsNavigationItem: {}, externalFlashNavigationItem: {}, factoryResetNavigationItem: {},
+      updateNavigationCapability: () => {}, renderFirmwareNavigationTags: () => {},
+      window: {dispatchEvent: () => {}}, CustomEvent: class {},
+    };
+    const script = source.slice(policyStart, policyEnd);
+    vm.runInNewContext(script + `\napplyNavigationCapabilities({apps:${apps},externalFlash:${externalFlash}});`, context);
+    assert.equal(context.navigationCapabilities.apps, apps);
+    assert.equal(context.navigationCapabilities.externalFlash, externalFlash);
+  });
+}
 const start = source.indexOf('async function appDiscoverSlotCount(');
 const end = source.indexOf('async function appErase(', start);
 assert.ok(start >= 0 && end > start);

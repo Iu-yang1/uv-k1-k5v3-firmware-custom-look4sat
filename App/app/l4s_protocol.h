@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "l4s_settings.h"
+#include "l4s_afc.h"
 
 #define L4S_VERSION 1
 #define L4S_TIMEOUT_MS 1500u
@@ -94,6 +95,7 @@ typedef struct {
     uint8_t tracking_view; /* 0 live, 1 polar, 2 details */
     bool cached_preview;
     bool local_tracking; /* cached ephemeris provider, not a USB session */
+    L4S_Afc afc;
 } L4S_State;
 
 static inline bool L4S_Tracking(const L4S_State *s){return s->session || s->local_tracking;}

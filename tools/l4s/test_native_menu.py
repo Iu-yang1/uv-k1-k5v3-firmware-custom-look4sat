@@ -1,5 +1,7 @@
 """Compile the production native menu formatter and compare every legal value."""
 import ctypes
+import contextlib
+import os
 import subprocess
 import tempfile
 import unittest
@@ -59,7 +61,7 @@ def expected(name, v):
 
 class NativeMenuTest(unittest.TestCase):
     def test_all_values_and_gauges(self):
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory() as temp, contextlib.ExitStack() as cleanup:
             src = Path(temp)/"menu.c"
             so = Path(temp)/"menu.so"
             src.write_text('''
@@ -73,6 +75,9 @@ void run(unsigned k,int32_t v,char *text,uint8_t *gauge,const char *off){
             subprocess.run(["gcc","-shared","-fPIC","-std=c11","-Wall","-Wextra","-Werror",
                             "-I",str(ROOT/"App/ui"),str(src),"-o",str(so)],check=True)
             lib=ctypes.CDLL(str(so))
+            if os.name=='nt':
+                from _ctypes import FreeLibrary
+                cleanup.callback(FreeLibrary,lib._handle)
             lib.run.argtypes=[ctypes.c_uint,ctypes.c_int32,ctypes.c_void_p,ctypes.c_void_p,ctypes.c_char_p]
             header=(ROOT/"App/ui/menu_value.h").read_text()
             for k,(name,lo,hi) in enumerate(CASES,1):

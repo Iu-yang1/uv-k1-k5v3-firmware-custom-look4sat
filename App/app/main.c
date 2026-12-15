@@ -37,6 +37,7 @@
 #endif
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
 #include "apps/app_menu.h"
+#include "apps/app_overlay.h"
 #endif
 #ifdef ENABLE_CODE_PRACTICE
 #include "app/cpo.h"
@@ -257,7 +258,13 @@ static void processFKeyFunction(const KEY_Code_t Key, const bool beep)
 
         case KEY_5:
             if(!beep) {
-#ifdef ENABLE_NOAA
+#if defined(ENABLE_L4S_CONTROL) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+                const uint8_t result = APP_LaunchOverlayShortcut(APP_SHORTCUT_SATBAND);
+                if (result != APP_OK && result != APP_CHAIN_ABORTED)
+                    gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+                gRequestDisplayScreen = DISPLAY_MAIN;
+                break;
+#elif defined(ENABLE_NOAA)
                 if (!IS_NOAA_CHANNEL(gTxVfo->CHANNEL_SAVE)) {
                     gEeprom.ScreenChannel[Vfo] = gEeprom.NoaaChannel[gEeprom.TX_VFO];
                 }

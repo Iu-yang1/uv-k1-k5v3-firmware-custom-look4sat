@@ -7,6 +7,7 @@
 #ifdef ENABLE_L4S_RENDER_BANKS
 #include "fw_code.h"
 extern const FW_CodeImage l4s_ephemeris_image,l4s_ephemeris_tracking_image;
+extern const FW_CodeImage l4s_menu_edit_image;
 #else
 #include "l4s_ephemeris.c"
 #include "l4s_eph_store.c"
@@ -44,6 +45,8 @@ _Static_assert((int)MODULATION_FM==(int)L4S_FM && (int)MODULATION_AM==(int)L4S_A
     (int)MODULATION_USB==(int)L4S_USB && (int)MODULATION_CW==(int)L4S_CW_MODE,
     "L4S and radio modulation IDs must agree");
 static L4S_State state;
+int L4S_RxCorrection(void) { return state.afc.correction; }
+bool L4S_GateFm(void) { return L4S_Tracking(&state) && !state.afc.locked; }
 static bool initialized, release_latch;
 static L4S_EphCache eph;
 static uint8_t start_cached;
@@ -181,6 +184,7 @@ static bool enter(void)
 
 static void leave(void)
 {
+    state.afc=(L4S_Afc){0};
     L4S_StoreCancel(&store);L4S_MacrosCancel(&macros);local_save_pending=false;
     if(eph_busy(&eph)&&eph.store.phase!=EPH_COMMIT)eph.store.cancel=true;
     memcpy(gEeprom.VfoInfo,saved.vfo,sizeof(saved.vfo));
@@ -245,6 +249,7 @@ static bool set_mode(uint8_t rx, uint8_t tx, uint8_t narrow)
 {
     static const uint8_t modes[]={MODULATION_FM,MODULATION_AM,MODULATION_USB,MODULATION_CW};
     if (!can_retune() || rx>3 || (tx!=L4S_FM && tx!=L4S_CW_MODE)) return false;
+    if(gRxVfo->Modulation!=modes[rx]) state.afc=(L4S_Afc){0};
     gRxVfo->Modulation=modes[rx]; gTxVfo->Modulation=modes[tx];
     gRxVfo->CHANNEL_BANDWIDTH=gTxVfo->CHANNEL_BANDWIDTH=narrow ? BANDWIDTH_NARROW : BANDWIDTH_WIDE;
     gRxVfo->freq_config_RX.CodeType=CODE_TYPE_OFF;
@@ -265,6 +270,7 @@ static bool apply_rx_mode(uint8_t mode)
         (state.rx_mode!=L4S_CW_MODE && state.rx_mode!=L4S_USB) ||
         state.tx_window_open || !can_retune()) return false;
     gRxVfo->Modulation=mode==1 ? MODULATION_CW : MODULATION_USB;
+    state.afc=(L4S_Afc){0};
     state.rx_mode=mode==1 ? L4S_CW_MODE : L4S_USB;
     state.settings.mode=mode;state.user_modified=true;state.profile_generation++;
     setup_receive();return true;
@@ -280,6 +286,7 @@ static bool apply_user_config(const L4S_UserConfig *c)
 {
     if (!L4S_ValidConfig(c) || !can_retune() || state.tx_window_open || GPIO_IsPttPressed()) return false;
     const bool fm=c->mode==0 || c->mode==3;
+    state.afc=(L4S_Afc){0};
     gRxVfo->Modulation=fm ? MODULATION_FM : c->mode==1 ? MODULATION_CW : MODULATION_USB;
     gTxVfo->Modulation=fm ? MODULATION_FM : MODULATION_CW;
     if(fm) gRxVfo->CHANNEL_BANDWIDTH=gTxVfo->CHANNEL_BANDWIDTH=c->mode==3 ? BANDWIDTH_NARROW : BANDWIDTH_WIDE;
@@ -508,6 +515,16 @@ void L4S_ControlTick(void)
     const uint32_t sample_time=millis();
     if (L4S_RssiDue(&state,sample_time,state.tx_window_open || tx_state()!=L4S_TX_OFF)) {
         L4S_UpdateRssi(&state,sample_time,BK4819_GetRSSI(),RADIO_GetRssiCorrection(),gEEPROM_RSSI_CALIB[gRxVfo->Band]);
+#ifdef ENABLE_L4S_RENDER_BANKS
+        if(state.afc.enabled && state.pair_ready && !state.menu_open && can_retune()) {
+            L4S_MenuEditCall call={.receiver=&state};
+            L4S_Afc old=state.afc;
+            if(FW_CODE_Run(&l4s_menu_edit_image,&call) &&
+               (old.correction!=state.afc.correction || old.locked!=state.afc.locked)) {
+                setup_receive(); gUpdateDisplay=true;
+            }
+        }
+#endif
     }
     if(store.phase==L4S_STORE_DONE && !completion_handled && !GPIO_IsPttPressed() && can_retune()) {
         if(L4S_Active()) {
@@ -627,6 +644,13 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
             }
             return true;
         }
+#ifdef ENABLE_L4S_RENDER_BANKS
+        if(key==KEY_8 && pressed && state.pair_ready && !state.tx_window_open && can_retune() &&
+           (state.rx_mode==L4S_FM || state.rx_mode==L4S_CW_MODE)) {
+            state.afc=(L4S_Afc){.enabled=!state.afc.enabled};
+            setup_receive(); gUpdateDisplay=true; return true;
+        }
+#endif
         if(key==KEY_SIDE1){if(!state.tx_window_open&&can_retune()){if(pressed){gMonitor=true;APP_StartListening(FUNCTION_MONITOR);}else setup_receive();}return true;}
         if(pressed&&!held&&key>=KEY_1&&key<=KEY_4&&state.tx_mode==L4S_CW_MODE){
             uint8_t text[L4S_MACRO_TEXT];uint8_t n=L4S_MacrosRead(&macros,key-KEY_1,text);
@@ -635,15 +659,10 @@ bool L4S_LocalKey(KEY_Code_t key, bool pressed, bool held)
             gUpdateDisplay=true;return true;
         }
         uint8_t shortcut=L4S_ShortcutMenuIndex(key);
-        if(pressed&&!held&&shortcut!=255&&state.mode_ready){
-            menu=(L4S_MenuState){.draft=state.settings,.open=true,.arm_next=state.arm_next,.step_hz=state.step_hz,
-                .correction_step_hz=state.correction_step_hz,.index=shortcut};
-            state.menu_open=true;gUpdateDisplay=true;return true;
-        }
-        if (key==KEY_MENU && pressed) {
+        if (pressed && (key==KEY_MENU || (!held && shortcut!=255))) {
             if(!state.mode_ready){gUpdateDisplay=true;return true;}
             menu=(L4S_MenuState){.draft=state.settings,.open=true,.arm_next=state.arm_next,.step_hz=state.step_hz,
-                .correction_step_hz=state.correction_step_hz};
+                .correction_step_hz=state.correction_step_hz,.index=key==KEY_MENU?0:shortcut};
             state.menu_open=true;gUpdateDisplay=true;return true;
         }
     }

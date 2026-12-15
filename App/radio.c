@@ -46,6 +46,9 @@
 #include "helper/battery.h"
 #include "misc.h"
 #include "radio.h"
+#ifdef ENABLE_L4S_RENDER_BANKS
+#include "app/l4s_control.h"
+#endif
 #include "settings.h"
 #include "ui/menu.h"
 #include "driver/uart.h"
@@ -971,6 +974,9 @@ void RADIO_SetupRegisters(bool switchToForeground)
 	#ifdef ENABLE_CW_MODULATOR
 		Frequency = CW_RIT_RxFrequency(gRxVfo, Frequency);  // CW BFO offset plus RIT
 	#endif
+#ifdef ENABLE_L4S_RENDER_BANKS
+    if(gRxVfo->Modulation==MODULATION_CW) Frequency+=L4S_RxCorrection();
+#endif
     BK4819_SetFrequency(Frequency);
 
     // Keep the demodulator in sync when retuning without entering RX audio.
@@ -1352,7 +1358,11 @@ void RADIO_SetModulation(ModulationMode_t modulation)
 	#endif
 		) ? 0 : 0x2AAB);
 
-    BK4819_SetRegValue(afcDisableRegSpec, modulation != MODULATION_FM);
+    bool disable_afc=modulation!=MODULATION_FM;
+#ifdef ENABLE_L4S_RENDER_BANKS
+    disable_afc=disable_afc || L4S_GateFm();
+#endif
+    BK4819_SetRegValue(afcDisableRegSpec, disable_afc);
 
     RADIO_SetupAGC(modulation == MODULATION_AM, false);
 }

@@ -44,6 +44,9 @@ int decode(const unsigned char *data,unsigned len,unsigned limit,unsigned index,
         cls.lib.decode.restype=c.c_int
     @classmethod
     def tearDownClass(cls):
+        if sys.platform == 'win32':
+            from _ctypes import FreeLibrary
+            FreeLibrary(cls.lib._handle)
         cls.tmp.cleanup()
     def decode(self,logical,limit,index):
         guard=bytes([0x5a])*16

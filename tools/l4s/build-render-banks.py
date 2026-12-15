@@ -7,11 +7,12 @@ import zlib
 from pathlib import Path
 
 NAMES = ("status", "menu", "storage", "native_menu_value", "native_menu_layout", "ephemeris", "ephemeris_tracking", "menu_edit")
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "App/apps"))
-from pack_banked_app import lz4_block
 
 
 def main():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "App/apps"))
+    from pack_banked_app import lz4_block
+
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--cc", required=True)
     ap.add_argument("--objcopy", required=True)
@@ -32,6 +33,8 @@ def main():
                         "-fdata-sections", "-Wall", "-Wextra", "-Werror",
                         "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
                         "-nostdlib", "-I", str(args.root / "App"),
+                        "-I", str(args.root / "Drivers/CMSIS/Include"),
+                        "-I", str(args.root / "Drivers/CMSIS/Device/PY32F071/Include"),
                         f"-DL4S_RENDER_PAGE={page}",
                         str(args.root / {"native_menu_value":"App/ui/menu_value_bank.c",
                                          "native_menu_layout":"App/ui/menu_layout_bank.c",

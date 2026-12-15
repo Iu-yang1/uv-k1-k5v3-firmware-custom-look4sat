@@ -30,6 +30,18 @@ def replace_once(text, old, new):
 def patch(root):
     path = root / "js" / "flash.js"
     source = path.read_text(encoding="utf-8")
+    # L4S exposes the bounded app-slot service without Labs' raw flash service.
+    # Keep each probed capability independent; never enable raw writes by name.
+    source = replace_once(source, """  if (resolvedCapabilities && !firmwareUsesServiceNavigation(connectedFirmwareName)) {
+    const labsFirmware = resolvedCapabilities.apps === true &&
+      resolvedCapabilities.externalFlash === true;
+    resolvedCapabilities = {
+      ...resolvedCapabilities,
+      apps: labsFirmware,
+      externalFlash: labsFirmware
+    };
+  }
+""", "")
     source = replace_once(source, "async function appErase(slot, ts, exact = false) {",
                           DISCOVERY + "async function appErase(slot, ts, exact = false) {")
     source = replace_once(source,

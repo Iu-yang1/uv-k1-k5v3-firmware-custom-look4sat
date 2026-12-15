@@ -177,7 +177,15 @@ static void render_status(const L4S_RenderContext *c)
     tiny(o,text,0,5);
     if(s->rssi_dbm==L4S_RSSI_UNKNOWN)o->format(text,sizeof(text),"---dBm");
     else o->format(text,sizeof(text),"%ddBm",RSSI_DisplayDbm(s->rssi_dbm));
-    tiny(o,text,64,5);if(hold)tiny(o,"HOLD",111,5);
+    tiny(o,text,54,5);if(hold)tiny(o,"HOLD",108,5);
+#if defined(ENABLE_L4S_RENDER_BANKS) || defined(L4S_RENDER_PAGE)
+    else if(s->rx_mode==L4S_USB && s->tx_mode==L4S_CW_MODE) tiny(o,"AFC:CW",94,5);
+    else if(s->rx_mode==L4S_FM || s->rx_mode==L4S_CW_MODE){
+        if(s->afc.enabled && s->rx_mode==L4S_CW_MODE && s->afc.locked){
+            o->format(text,sizeof(text),"8:%+dHz",10*s->afc.correction); tiny(o,text,90,5);
+        }else tiny(o,!s->afc.enabled?"8:AFC":s->afc.locked?"8:FM ON":"8:SEEK",92,5);
+    }
+#endif
     if(s->error)o->format(text,sizeof(text),"ERROR %02u EXIT:STOP",s->error);
     else if(hold && (s->owner==L4S_TX_CW || s->cw_state==L4S_CW_DONE)){
         unsigned progress=s->cw_state==L4S_CW_DONE?s->cw_length:s->ops->cw_progress();
@@ -190,7 +198,8 @@ static void render_status(const L4S_RenderContext *c)
         o->format(timer,sizeof(timer),"%c%02u:%02u",s->pass_phase==1?'A':'L',
             (unsigned)(s->pass_seconds/60>99?99:s->pass_seconds/60),(unsigned)(s->pass_seconds%60));
         const char *status=hold?"HOLD":s->arm_next?"ARM":s->pass_phase==3?"END":s->pass_phase?timer:"MENU";
-        o->format(text,sizeof(text),"T%s R%s %s 5/6",tx,rx,status);
+        if(s->tx_mode==L4S_CW_MODE) o->format(text,sizeof(text),"T%s R%s 1-4:%uWPM %s",tx,rx,s->settings.wpm,status);
+        else o->format(text,sizeof(text),"T%s R%s %s 5/6",tx,rx,status);
     }
     tiny(o,text,0,6);o->blit();
 }

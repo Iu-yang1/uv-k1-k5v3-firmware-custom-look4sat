@@ -13,7 +13,12 @@
 #       --ver 1.0 --vma 0x20000280 --api-min 1
 #   ./pack_app.py game.bin Game.app --name Game --vma 0x20000280 --api-min 2 \
 #       --assets levels.bin      # served to the app by api->asset_read()
-import argparse, os, re, struct, zlib, sys
+import argparse
+import os
+import re
+import struct
+import sys
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -51,6 +56,7 @@ SHORTCUTS = {
     "beacon": cdefine("app_overlay.h", "APP_SHORTCUT_BEACON"),
     "beam": cdefine("app_overlay.h", "APP_SHORTCUT_BEAM"),
     "tonecall": cdefine("app_overlay.h", "APP_SHORTCUT_TONECALL"),
+    "satband": cdefine("app_overlay.h", "APP_SHORTCUT_SATBAND"),
 }
 CAPABILITIES = {
     "fm": cdefine("app_overlay.h", "APP_CAP_FM"),
